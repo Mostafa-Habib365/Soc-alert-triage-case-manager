@@ -1,0 +1,19 @@
+# DET-003: a file whose hash is on the local (fake) IOC list.
+id: DET-003
+name: Known-bad file hash
+description: >
+  A file or process event whose file_hash matches an entry in the local IOC
+  list (case-insensitive).
+type: ioc_match
+# Critical: an exact hash match is strong evidence. False positives come only
+# from a wrong IOC entry. Known blind spot: changing one byte of a file
+# changes its hash, so modified or repacked files are missed.
+severity: critical
+mitre:
+  tactic: TA0002        # Execution
+  technique: T1204.002  # User Execution: Malicious File
+conditions:
+  - {field: file_hash, op: exists}
+params:
+  field: file_hash
+  ioc_file: ../iocs/bad_hashes.txt   # relative to this rule file

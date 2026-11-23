@@ -1,0 +1,23 @@
+# DET-004: a process name that runs on almost no hosts in the fleet.
+id: DET-004
+name: Rare process on host
+description: >
+  A process name seen on no more than max_hosts distinct hosts across the
+  dataset (fleet prevalence). Names are compared case-insensitively.
+type: rarity
+# Low: rarity on its own is weak evidence (a developer tool installed on one
+# machine also fires). It matters most when correlated with other detections
+# on the same host.
+severity: low
+mitre:
+  tactic: TA0002        # Execution. No single technique fits a rarity
+                        # signal, so only the tactic is tagged.
+conditions:
+  - {field: event_type, op: eq, value: process}
+# Rationale: max_hosts = 1 is the strictest setting and gives the fewest false
+# positives on a small synthetic fleet. Known blind spots: an attacker tool
+# copied to many hosts stops being rare, and prevalence depends on which
+# events are in the batch being analysed.
+params:
+  field: process_name
+  max_hosts: 1

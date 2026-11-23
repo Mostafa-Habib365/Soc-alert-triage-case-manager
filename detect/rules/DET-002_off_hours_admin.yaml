@@ -1,0 +1,24 @@
+# DET-002: an administrator account logging in outside business hours.
+id: DET-002
+name: Off-hours admin login
+description: >
+  Successful login by an admin account outside 07:00-19:00 UTC, Monday to
+  Friday.
+type: time_of_day
+# Medium, not high: legitimate on-call and maintenance work happens at night,
+# so this rule is expected to produce some false positives.
+severity: medium
+mitre:
+  tactic: TA0001        # Initial Access (T1078 also maps to Persistence,
+  technique: T1078      # Privilege Escalation and Defense Evasion)
+conditions:
+  - {field: event_type, op: eq, value: auth}
+  - {field: outcome, op: eq, value: success}
+  - {field: is_admin, op: eq, value: true}
+# Rationale: 07-19 covers a normal working day with slack either side. Stolen
+# admin credentials are often used when nobody is watching. All times are UTC;
+# per-site time zones are a known blind spot.
+params:
+  business_start: 7    # hour, inclusive
+  business_end: 19     # hour, exclusive (19:00:00 is off-hours)
+  business_days: [mon, tue, wed, thu, fri]
