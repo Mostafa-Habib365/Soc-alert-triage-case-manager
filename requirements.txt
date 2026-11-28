@@ -1,0 +1,5 @@
+# Pinned so every team member and the marker get the same environment.
+# Teammates add their own packages (pandas, pydantic, typer, streamlit, faker) in their Phase 1 PRs.
+PyYAML==6.0.2
+pytest==8.3.3
+ruff==0.7.4
