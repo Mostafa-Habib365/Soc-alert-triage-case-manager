@@ -8,6 +8,8 @@ venv/
 build/
 dist/
 # generated at runtime
+*.db
+*.db-journal
 data/*.db
 data/*.db-journal
 exports/*
