@@ -1,0 +1,22 @@
+# R001: repeated failed logins against one account, or from one source.
+# Numbers: config/config.yaml -> detection.brute_force (5 failures, 10 min).
+id: R001_BRUTE_FORCE
+name: Brute-force login attempts
+description: >
+  At least `failed_logins` failed logins for one user, or from one source IP,
+  within `window_minutes`.
+type: threshold
+severity: high
+weight: 1.0
+mitre:
+  tactic: TA0006        # Credential Access
+  technique: T1110.001  # Brute Force: Password Guessing
+conditions:
+  - {field: event_type, op: eq, value: login_failed}
+# Counted per user and, separately, per source IP (team config: "by one user
+# or source IP"). Per user catches guessing from many IPs; per source IP
+# catches password spraying across users. When both counts find the same
+# failures, deduplication keeps one detection.
+group_by: [[user], [src_ip]]
+config_section: brute_force
+config_keys: {min_count: failed_logins, window_minutes: window_minutes}

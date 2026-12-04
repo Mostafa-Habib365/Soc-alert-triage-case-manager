@@ -1,0 +1,22 @@
+# R006: one source touching many different destination ports quickly.
+# Numbers: config/config.yaml -> detection.port_scan (20 distinct ports, 5 min).
+id: R006_PORT_SCAN
+name: Port-scan pattern
+description: >
+  At least `distinct_ports` distinct destination ports from one source IP
+  within `window_minutes`.
+type: threshold
+# Medium: scanning is reconnaissance, not compromise, and IT tools such as
+# vulnerability scanners do it legitimately. Blind spot: slow scans that stay
+# under 20 ports per 5 minutes.
+severity: medium
+weight: 1.0
+mitre:
+  tactic: TA0007        # Discovery
+  technique: T1046      # Network Service Discovery
+conditions:
+  - {field: dst_port, op: exists}
+group_by: [[src_ip]]
+distinct: dst_port
+config_section: port_scan
+config_keys: {min_count: distinct_ports, window_minutes: window_minutes}

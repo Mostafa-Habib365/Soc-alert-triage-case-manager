@@ -1,0 +1,23 @@
+# R005: one user logging in from two countries too far apart for the time gap.
+# Numbers: config/config.yaml -> detection.impossible_travel.max_speed_kmh (900,
+# about airliner cruising speed, so any faster journey is not physically possible).
+id: R005_IMPOSSIBLE_TRAVEL
+name: Impossible travel
+description: >
+  Two consecutive logins by one user whose country centres are further apart
+  than `max_speed_kmh` allows for the time between them.
+type: travel
+# High: valid credentials used from two places at once usually means a stolen
+# account. Blind spots: VPNs and proxies (false positives), and travel inside
+# one large country (country centres are 0 km apart).
+severity: high
+weight: 1.0
+mitre:
+  tactic: TA0001        # Initial Access
+  technique: T1078      # Valid Accounts
+conditions:
+  - {field: event_type, op: eq, value: login_success}
+  - {field: geo_country, op: exists}
+field: geo_country
+config_section: impossible_travel
+config_keys: {max_speed_kmh: max_speed_kmh}

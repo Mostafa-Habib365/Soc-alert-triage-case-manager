@@ -1,0 +1,22 @@
+# R007: unusually large outbound transfer for a host.
+# Numbers: config/config.yaml -> detection.exfiltration (z >= 3.0, at least 10
+# baseline events). z = 3 means about 0.1% of normal traffic would exceed it
+# if traffic were roughly normal; skewed traffic makes this a rough guide only.
+id: R007_EXFILTRATION
+name: Exfiltration volume
+description: >
+  bytes_out at least `zscore` standard deviations above the host's
+  leave-one-out baseline (mean and std of its other alerts in the run).
+type: zscore
+# High: large unexplained uploads are a key exfiltration signal, but backups
+# and large legitimate uploads also spike, so not critical. Blind spot: slow
+# exfiltration in many small transfers never stands out.
+severity: high
+weight: 1.0
+mitre:
+  tactic: TA0010        # Exfiltration; volume alone does not show the channel
+conditions:
+  - {field: bytes_out, op: exists}
+field: bytes_out
+config_section: exfiltration
+config_keys: {zscore: zscore, min_baseline_events: min_baseline_events}

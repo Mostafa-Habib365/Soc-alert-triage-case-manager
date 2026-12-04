@@ -13,6 +13,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "soc_triage.db" = ["schema.sql"]
+"soc_triage.detect" = ["data/*.csv"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

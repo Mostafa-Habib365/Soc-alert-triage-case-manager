@@ -1,0 +1,18 @@
+# R003: a file whose hash is on the local FAKE IOC list (paths.ioc_file).
+id: R003_KNOWN_BAD_HASH
+name: Known-bad file hash
+description: >
+  An alert whose file_hash matches an entry in the local IOC list
+  (case-insensitive).
+type: ioc_match
+# Critical: an exact hash match is strong evidence; false positives only come
+# from a wrong IOC entry. Blind spot: one changed byte gives a new hash.
+severity: critical
+weight: 1.0
+mitre:
+  tactic: TA0002        # Execution
+  technique: T1204.002  # User Execution: Malicious File
+conditions:
+  - {field: file_hash, op: exists}
+field: file_hash
+config_section: ioc_match   # detection.ioc_match.enabled turns the rule off

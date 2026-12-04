@@ -1,0 +1,33 @@
+# Approximate geographic centres (latitude, longitude in degrees) used only to
+# estimate distance between synthetic logins. Rounded to 0.1 degree.
+code,name,lat,lon
+AE,United Arab Emirates,23.4,53.8
+AR,Argentina,-38.4,-63.6
+AU,Australia,-25.3,133.8
+BR,Brazil,-14.2,-51.9
+CA,Canada,56.1,-106.3
+CN,China,35.9,104.2
+DE,Germany,51.2,10.4
+EG,Egypt,26.8,30.8
+ES,Spain,40.4,-3.7
+FR,France,46.6,2.2
+GB,United Kingdom,54.0,-2.0
+ID,Indonesia,-0.8,113.9
+IN,India,20.6,79.0
+IT,Italy,42.8,12.6
+JO,Jordan,30.6,36.2
+JP,Japan,36.2,138.3
+KE,Kenya,0.0,37.9
+KR,South Korea,35.9,127.8
+MX,Mexico,23.6,-102.6
+NG,Nigeria,9.1,8.7
+NL,Netherlands,52.1,5.3
+PL,Poland,51.9,19.1
+RU,Russia,61.5,105.3
+SA,Saudi Arabia,23.9,45.1
+SE,Sweden,62.2,17.6
+SG,Singapore,1.4,103.8
+TR,Turkey,39.0,35.2
+UA,Ukraine,48.4,31.2
+US,United States,39.8,-98.6
+ZA,South Africa,-30.6,22.9

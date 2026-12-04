@@ -1,0 +1,20 @@
+# R002: an administrator account logging in outside working hours.
+# Numbers: config/config.yaml -> detection.off_hours_admin (20:00-07:00 UTC,
+# admin_users list). The window wraps past midnight; weekends are not special.
+id: R002_OFF_HOURS_ADMIN
+name: Off-hours admin login
+description: >
+  Successful login by an account in `admin_users` between `start` and `end`
+  (UTC).
+type: time_of_day
+# Medium: legitimate on-call and maintenance work happens at night, so some
+# false positives are expected.
+severity: medium
+weight: 1.0
+mitre:
+  tactic: TA0001        # Initial Access (T1078 also maps to Persistence,
+  technique: T1078      # Privilege Escalation and Defense Evasion)
+conditions:
+  - {field: event_type, op: eq, value: login_success}
+config_section: off_hours_admin
+config_keys: {start: start, end: end, users: admin_users}
