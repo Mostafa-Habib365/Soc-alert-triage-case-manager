@@ -92,10 +92,11 @@ def _dev_sanity(results: list[dict[str, Any]], labels: dict[str, str], top: int)
     urgent_ben = sum(r["priority"] in ("P1", "P2") for r in ben)
     in_top = sum(labels.get(r["alert_id"]) == "malicious" for r in results[:top])
     p3_plus_mal = sum(r["priority"] in ("P1", "P2", "P3") for r in mal)
-    return (
+    text = (
         f"malicious at P1/P2 {urgent_mal}/{len(mal)}, at P1-P3 {p3_plus_mal}/{len(mal)}; "
-        f"benign at P1/P2 {urgent_ben}/{len(ben)}; malicious in top {top}: {in_top}"
+        f"benign at P1/P2 {urgent_ben}/{len(ben)}"
     )
+    return text + (f"; malicious in top {top}: {in_top}" if top > 0 else "")
 
 
 def main(argv: list[str] | None = None) -> int:
