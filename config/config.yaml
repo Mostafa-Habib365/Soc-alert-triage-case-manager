@@ -48,6 +48,60 @@ scoring:
   repeat_factor_step: 0.1       # +10% per repeat of the same rule on the same entity
   max_score: 100
 
+triage:
+  # Owner: Mostafa (Student 2). Explainable composite score, see docs/triage_engine.md.
+  #   score = min(max_score, severity + asset + ioc + burst + mitre points)
+  # Each part = (its level, 0..1) x (its point budget in the profile). Tune on the dev set ONLY.
+  max_score: 100
+  default_profile: balanced
+  priority_thresholds: {P1: 80, P2: 60, P3: 40}   # score >= P1 -> P1 ... below P3 -> P4
+  levels: {info: 0.0, low: 0.25, medium: 0.5, high: 0.75, critical: 1.0}
+  profiles:
+    balanced:                                       # point budgets; may add up to more than max_score
+      severity: 30
+      asset_criticality: 20
+      ioc: 30
+      burst: 20
+      mitre: 30
+  # Raw severity when an alert has no `severity` field of its own (what the sensor would say).
+  event_severity:
+    default: low
+    login_failed: medium
+    login_success: low
+    process_start: low
+    connection: low
+    http_request: low
+    dns_query: low
+  asset_criticality:
+    default: medium                                 # workstations and unknown hosts
+    hosts: {srv-db-01: critical, srv-web-01: high}
+  ioc:
+    hash_confidence: 1.0                            # hit in paths.ioc_file (FAKE indicators only)
+    ip_confidence: 0.8
+  burst:
+    window_minutes: 10                              # same event type + same entity, looking back
+    saturation_count: 5                             # this many in the window = full burst points
+    keys:                                           # entity fields counted per event type
+      default: [src_ip, user, host]
+      login_failed: [user, src_ip]
+      login_success: [user]
+      connection: [src_ip]
+      http_request: [host]
+      dns_query: [host]
+      process_start: [host]
+  mitre:
+    weights: {T1486: 1.0, T1041: 0.9, T1204: 0.8, T1078: 0.7, T1110: 0.6, T1071: 0.6, T1059: 0.5, T1046: 0.4}
+    port_scan_min_ports: 10                         # distinct dst_ports from one src_ip in the burst window -> T1046
+    exfil_min_bytes: 5000000                        # bytes_out at or above this -> T1041
+    travel_window_minutes: 60                       # same user, new country within this -> T1078
+  floors:                                           # explainable minimum priorities
+    ioc_match: P2
+    mitre_min_weight: 0.9                           # techniques weighted this high are never below...
+    mitre_floor: P2
+  baselines:
+    fifo_priority: P3                               # FIFO has no triage signal: every alert gets this
+    severity_to_priority: {critical: P1, high: P2, medium: P3, low: P4, info: P4}
+
 correlation:
   window_minutes: 30
   group_by: [host, user]
