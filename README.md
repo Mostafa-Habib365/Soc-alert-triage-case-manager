@@ -10,10 +10,19 @@ Team project for our Database course: **Farah** (lead), **Adham**, **Zeyad**, **
 
 Requires Python 3.11 or newer. No internet access is needed after installing packages, and no credentials are needed at all.
 
+### One command
+
 ```bash
 git clone https://github.com/Mostafa-Habib365/soc-alert-triage-case-manager.git
 cd soc-alert-triage-case-manager
+./setup.sh          # Windows: run it from Git Bash
+```
 
+`setup.sh` creates `.venv`, installs the pinned packages, creates `data/soc.db`, loads the sample synthetic alerts (`data/synthetic/synthetic_alerts.csv`, run id `sample`) and runs the tests. `./setup.sh --run` does the same and then starts the Streamlit dashboard. Re-running it is safe: the venv, database and sample run are reused.
+
+### Step by step
+
+```bash
 python -m venv .venv
 # Windows:      .venv\Scripts\activate
 # macOS/Linux:  source .venv/bin/activate
@@ -31,6 +40,23 @@ Expected output of `init_db`:
 ```
 Database ready: data/soc.db (11 tables: alerts, audit_log, case_alerts, cases, detections, evidence, notes, quarantine, rules, runs, schema_version)
 ```
+
+### Loading alert files
+
+```bash
+python -m soc_triage.ingest.load data/synthetic/synthetic_alerts.csv data/synthetic/synthetic_mixed_faults.csv --run-id demo
+# run demo: 2 file(s): ... accepted, ... quarantined (BAD_IP 1, DUPLICATE_ID 1, ...)
+```
+
+All files of one command (or one dashboard upload) share a run id. Bad rows go to the `quarantine` table with a reason code; a repeated `alert_id` is kept once and the repeats are quarantined as `DUPLICATE_ID`; a file that cannot be read is reported and skipped without stopping the rest. The dashboard uses the same code through `soc_triage.ingest`:
+
+| Function | Use |
+| --- | --- |
+| `ingest_batch(conn, uploaded_files, cfg)` | load `st.file_uploader(..., accept_multiple_files=True)` results; returns counts per file and per reason |
+| `search_alerts(conn, text, filters)` | alert queue search box and filters (`host`, `user`, `src_ip`, `event_type`, `label`, `since`, `until`, ...) |
+| `filter_options(conn, column)` | values for a filter dropdown |
+| `list_quarantine(conn, run_id, reason_code)` / `quarantine_counts(conn, run_id)` | quarantine tab table and counts |
+| `run_summaries(conn)` | one row per run with accepted/quarantined totals |
 
 ## Project structure
 
