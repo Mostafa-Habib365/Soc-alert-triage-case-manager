@@ -28,6 +28,8 @@ from soc_triage.triage import (
 from soc_triage.triage.cli import main as cli_main
 from soc_triage.triage.triage_engine import priority_from_score
 
+P1D = "phase1_default"  # Phase 1 weights; these unit tests check exact Phase 1 numbers
+
 RESULT_KEYS = {"alert_id", "method", "timestamp", "score", "priority", "priority_label", "severity",
                "mitre_technique", "components", "rationale"}
 
@@ -53,7 +55,7 @@ def failed_logins(n, start_minute=0, step_seconds=20, user="alice", host="ws-01"
 
 # ---------------------------------------------------------------- normal -----
 def test_normal_benign_process_is_p4_with_full_rationale(cfg):
-    r = score_alert(alert(process="sshd"), cfg=cfg)
+    r = score_alert(alert(process="sshd"), P1D, cfg=cfg)
     assert set(r) == RESULT_KEYS
     assert r["priority"] == "P4" and r["severity"] == "low"
     assert r["score"] == 17.5  # severity low 7.5 + asset medium 10
@@ -62,13 +64,13 @@ def test_normal_benign_process_is_p4_with_full_rationale(cfg):
 
 
 def test_normal_points_add_up_to_score(cfg):
-    r = score_alert(alert(host="srv-db-01"), cfg=cfg)
+    r = score_alert(alert(host="srv-db-01"), P1D, cfg=cfg)
     assert r["score"] == pytest.approx(sum(c["points"] for c in r["components"].values()))
     assert r["components"]["asset_criticality"]["points"] == 20
 
 
 def test_normal_single_failed_login_is_not_urgent(cfg):
-    r = score_alert(failed_logins(1)[0], cfg=cfg)
+    r = score_alert(failed_logins(1)[0], P1D, cfg=cfg)
     assert r["mitre_technique"] == "T1110"
     assert r["priority"] in ("P3", "P4")
 
@@ -90,7 +92,7 @@ def test_normal_output_feeds_case_manager_vocabulary(cfg):
 
 # ------------------------------------------------------------ suspicious -----
 def test_suspicious_brute_force_rises_with_the_burst(cfg):
-    results = {r["alert_id"]: r for r in score_alerts(failed_logins(7), cfg=cfg)}
+    results = {r["alert_id"]: r for r in score_alerts(failed_logins(7), P1D, cfg=cfg)}
     assert results["BF-0"]["priority"] == "P3"
     assert results["BF-4"]["priority"] == "P2"  # 5th failure = burst saturated
     assert results["BF-6"]["score"] > results["BF-0"]["score"]
@@ -98,19 +100,19 @@ def test_suspicious_brute_force_rises_with_the_burst(cfg):
 
 
 def test_suspicious_ioc_hash_execution(cfg):
-    r = score_alert(alert(file_hash=FAKE_IOC_SHA256, process="dropper.bin"), cfg=cfg)
+    r = score_alert(alert(file_hash=FAKE_IOC_SHA256, process="dropper.bin"), P1D, cfg=cfg)
     assert r["mitre_technique"] == "T1204"
     assert r["components"]["ioc"]["points"] == 30
     assert r["priority"] in ("P1", "P2")
 
 
 def test_suspicious_ioc_on_critical_server_is_p1(cfg):
-    r = score_alert(alert(file_hash=FAKE_IOC_SHA256, host="srv-db-01"), cfg=cfg)
+    r = score_alert(alert(file_hash=FAKE_IOC_SHA256, host="srv-db-01"), P1D, cfg=cfg)
     assert r["priority"] == "P1" and r["score"] >= 80
 
 
 def test_suspicious_exfiltration_floor(cfg):
-    r = score_alert(alert(source="proxy", event_type="http_request", bytes_out=18_500_000), cfg=cfg)
+    r = score_alert(alert(source="proxy", event_type="http_request", bytes_out=18_500_000), P1D, cfg=cfg)
     assert r["mitre_technique"] == "T1041"
     assert r["score"] < 60 and r["priority"] == "P2"
     assert "raised to P2: high-impact technique T1041" in r["rationale"]
@@ -119,7 +121,7 @@ def test_suspicious_exfiltration_floor(cfg):
 def test_suspicious_port_scan_detected_after_min_ports(cfg):
     scan = [alert(f"PS-{i}", f"2026-11-24T13:00:{i * 2:02d}Z", "firewall", "connection",
                   src_ip="203.0.113.77", dst_port=1000 + i) for i in range(12)]
-    results = {r["alert_id"]: r for r in score_alerts(scan, cfg=cfg)}
+    results = {r["alert_id"]: r for r in score_alerts(scan, P1D, cfg=cfg)}
     assert results["PS-8"]["mitre_technique"] is None  # 9 ports so far
     assert results["PS-9"]["mitre_technique"] == "T1046"  # 10th distinct port
 
@@ -135,9 +137,10 @@ def test_suspicious_impossible_travel_and_off_hours_admin(cfg):
     assert admin["mitre_technique"] == "T1078" and "off-hours" in admin["rationale"]
 
 
-def test_suspicious_explicit_ransomware_technique(cfg):
-    r = score_alert(alert(mitre_technique="T1486", severity="critical", host="srv-db-01"), cfg=cfg)
-    assert r["priority"] == "P1"
+@pytest.mark.parametrize("profile", ["phase1_default", "balanced", "high_sensitivity", "low_noise"])
+def test_suspicious_ransomware_is_always_p1(cfg, profile):
+    r = score_alert(alert(mitre_technique="T1486", host="ws-01"), profile, cfg=cfg)
+    assert r["priority"] == "P1"  # floor: impact techniques (weight 1.0) are never below P1
 
 
 # ------------------------------------------------------------- malformed -----
@@ -195,7 +198,7 @@ def test_edge_score_is_capped_at_max(cfg):
 def test_edge_burst_window_looks_back_only(cfg):
     two = failed_logins(1) + [alert("BF-late", "2026-11-24T10:10:01Z", "auth", "login_failed",
                                     user="alice", src_ip="203.0.113.45")]
-    ctx = build_context(two, cfg)
+    ctx = build_context(two, cfg, P1D)
     assert ctx.get("BF-0").burst_count == 1
     assert ctx.get("BF-late").burst_count == 1  # 10 min 1 s later: outside the window
 
@@ -208,8 +211,8 @@ def test_edge_order_of_input_does_not_change_scores(cfg):
 
 def test_edge_custom_profile_changes_weights(cfg):
     custom = copy.deepcopy(cfg)
-    custom["triage"]["profiles"]["asset_only"] = {"severity": 0, "asset_criticality": 100, "ioc": 0,
-                                                 "burst": 0, "mitre": 0}
+    custom["triage"]["profiles"]["asset_only"] = {"budgets": {"severity": 0, "asset_criticality": 100, "ioc": 0,
+                                                             "burst": 0, "mitre": 0}}
     r = score_alert(alert(host="srv-db-01"), profile="asset_only", cfg=custom)
     assert r["score"] == 100 and r["method"] == "proposed:asset_only"
 

@@ -7,6 +7,7 @@ Examples (run from the repo root):
     python -m soc_triage.triage data/synthetic/synthetic_alerts.json
     python -m soc_triage.triage --db data/soc.db --top 20 --out exports/triage_scores.csv
     python -m soc_triage.triage dev_alerts.json --method proposed --profile balanced
+    python -m soc_triage.triage dev_alerts.json --profile all      # every profile + both baselines
 
 Input is a JSON array, JSON Lines or CSV file in the data-dictionary format, or the
 `alerts` table of an ingested database (--db). File rows go through the ingest
@@ -105,7 +106,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--db", help="read the alerts table of this SQLite database instead of a file")
     parser.add_argument("--config", default="config/config.yaml")
     parser.add_argument("--method", choices=["all", "proposed", "fifo", "raw_severity"], default="all")
-    parser.add_argument("--profile", default=None, help="weight profile (default: triage.default_profile)")
+    parser.add_argument("--profile", default=None,
+                        help="weight profile, or 'all' for every profile (default: triage.default_profile)")
     parser.add_argument("--top", type=int, default=10, help="how many queue rows to print")
     parser.add_argument("--out", help="write every result to this CSV file")
     parser.add_argument("--allow-heldout", action="store_true", help="final evaluation run only")
@@ -132,8 +134,15 @@ def main(argv: list[str] | None = None) -> int:
         if not alerts:
             print("No valid alerts to triage.", file=sys.stderr)
             return 1
-        methods = ["proposed", "fifo", "raw_severity"] if args.method == "all" else [args.method]
-        results = {m: run_method(m, alerts, cfg, args.profile) for m in methods}
+        base = ["proposed", "fifo", "raw_severity"] if args.method == "all" else [args.method]
+        profiles = [p for p in cfg["triage"]["profiles"] if p != "phase1_default"] if args.profile == "all" else [args.profile]
+        results, names = {}, {}
+        for m in base:
+            for prof in (profiles if m == "proposed" else [None]):
+                key = f"proposed:{prof}" if m == "proposed" and args.profile == "all" else m
+                results[key] = run_method(m, alerts, cfg, prof)
+                names[key] = f"Proposed ({prof})" if key.startswith("proposed:") else METHOD_NAMES[m]
+        methods = list(results)
     except TriageError as exc:
         print(f"Triage error: {exc}", file=sys.stderr)
         return 1
@@ -142,14 +151,15 @@ def main(argv: list[str] | None = None) -> int:
           + (f" (skipped {sum(rejected.values())}: {dict(rejected)})" if rejected else ""))
     labels = {str(a["alert_id"]): a.get("label") for a in alerts if a.get("label")}
     for m in methods:
-        line = f"{METHOD_NAMES[m]:<27} {_priority_counts(results[m])}"
+        line = f"{names[m]:<27} {_priority_counts(results[m])}"
         if labels:
             line += f"\n{'':<27} dev check: {_dev_sanity(results[m], labels, args.top)}"
         print(line)
 
-    if "proposed" in results and args.top > 0:
+    first = next((m for m in methods if m.startswith("proposed")), None)
+    if first and args.top > 0:
         print(f"\nTop {args.top} of the proposed queue:")
-        for r in results["proposed"][: args.top]:
+        for r in results[first][: args.top]:
             print(f"{r['rank']:>4}. {r['alert_id']:<12} {r['priority']} {r['score']:>5}  {r['rationale']}")
 
     if args.out:

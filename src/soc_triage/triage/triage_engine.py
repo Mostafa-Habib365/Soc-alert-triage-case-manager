@@ -31,8 +31,8 @@ where each part = its level (0..1) x its point budget in the chosen profile:
     mitre              weight of the MITRE ATT&CK technique the alert points to
 
 The score maps to a priority with the thresholds in config (P1 >= 80, P2 >= 60, P3 >= 40,
-else P4). Two "floors" then make sure an IOC hit, or a high-impact technique such as
-exfiltration, is never below P2. Every number that went into the decision is written
+else P4). "Floors" then make sure an IOC hit or exfiltration is never below P2, and
+ransomware (T1486) is always P1. Every number that went into the decision is written
 into the rationale, so an analyst can see exactly why an alert got its priority.
 """
 
@@ -98,24 +98,57 @@ def check_triage_config(cfg: Mapping[str, Any]) -> None:
     th = t["priority_thresholds"]
     if not (t["max_score"] >= th["P1"] > th["P2"] > th["P3"] >= 0):
         raise TriageError(f"triage.priority_thresholds must satisfy max_score >= P1 > P2 > P3 >= 0 (got {th})")
-    for name, budgets in t["profiles"].items():
+    for name in t["profiles"]:
+        _, budgets, eff = resolve_profile(cfg, name, check=False)
         if set(budgets) != set(COMPONENTS):
-            raise TriageError(f"triage.profiles.{name} needs exactly {COMPONENTS}")
+            raise TriageError(f"triage.profiles.{name}.budgets needs exactly {COMPONENTS}")
         if any(not isinstance(v, (int, float)) or v < 0 for v in budgets.values()):
             raise TriageError(f"triage.profiles.{name} budgets must be numbers >= 0")
-    if t["burst"]["saturation_count"] < 2:
-        raise TriageError("triage.burst.saturation_count must be at least 2")
+        if eff["triage"]["burst"]["saturation_count"] < 2:
+            raise TriageError(f"triage.profiles.{name}: burst saturation_count must be at least 2")
+        if eff["triage"]["burst"]["window_minutes"] <= 0:
+            raise TriageError(f"triage.profiles.{name}: burst window_minutes must be positive")
+    for rule in t["floors"]["mitre"]:
+        if not (0 <= rule["min_weight"] <= 1) or rule["priority"] not in PRIORITIES:
+            raise TriageError(f"triage.floors.mitre entries need min_weight 0..1 and a priority P1-P4 (got {rule})")
     for value in t["levels"].values():
         if not 0 <= value <= 1:
             raise TriageError("triage.levels must all be between 0 and 1")
 
 
-def _profile(cfg: Mapping[str, Any], profile: str | None) -> tuple[str, Mapping[str, float]]:
+PROFILE_KEYS = {"description", "budgets", "burst", "mitre"}
+OVERRIDABLE = {"burst": {"window_minutes", "saturation_count"},
+               "mitre": {"port_scan_min_ports", "exfil_min_bytes", "travel_window_minutes"}}
+
+
+def resolve_profile(
+    cfg: Mapping[str, Any], profile: str | None, check: bool = False
+) -> tuple[str, Mapping[str, float], Mapping[str, Any]]:
+    """Return (profile name, point budgets, effective config).
+
+    A profile holds its own point `budgets` and may override the burst window and
+    saturation, and the port-scan / exfil / travel limits. Everything else (levels,
+    tables, thresholds, floors) is shared, so every profile maps scores to P1-P4 the
+    same way the dashboard does.
+    """
+    if check:
+        check_triage_config(cfg)
     profiles = cfg["triage"]["profiles"]
     name = profile or cfg["triage"]["default_profile"]
     if name not in profiles:
         raise TriageError(f"unknown profile {name!r}; available: {sorted(profiles)}")
-    return name, profiles[name]
+    spec = profiles[name]
+    if not isinstance(spec, Mapping) or "budgets" not in spec or set(spec) - PROFILE_KEYS:
+        raise TriageError(f"triage.profiles.{name} needs `budgets` and may only add {sorted(PROFILE_KEYS)}")
+    triage = dict(cfg["triage"])
+    for section, allowed in OVERRIDABLE.items():
+        extra = spec.get(section) or {}
+        if set(extra) - allowed:
+            raise TriageError(f"triage.profiles.{name}.{section} may only set {sorted(allowed)}")
+        triage[section] = {**cfg["triage"][section], **extra}
+    effective = dict(cfg)
+    effective["triage"] = triage
+    return name, spec["budgets"], effective
 
 
 # ---------------------------------------------------------------------------
@@ -241,14 +274,16 @@ class TriageContext:
         return self.facts.get(alert_id, AlertFacts())
 
 
-def build_context(alerts: Iterable[Mapping[str, Any]], cfg: Mapping[str, Any] | None = None) -> TriageContext:
+def build_context(
+    alerts: Iterable[Mapping[str, Any]], cfg: Mapping[str, Any] | None = None, profile: str | None = None
+) -> TriageContext:
     """Walk the alerts in time order and record burst, port-scan and travel facts.
 
     Only earlier (or same-time) alerts are counted, so a score never depends on the
     future. That matches a live queue: the 1st failed login of a burst scores lower
     than the 5th.
     """
-    cfg = get_config(cfg)
+    _, _, cfg = resolve_profile(get_config(cfg), profile)
     t = cfg["triage"]
     window = timedelta(minutes=t["burst"]["window_minutes"])
     travel_window = timedelta(minutes=t["mitre"]["travel_window_minutes"])
@@ -386,9 +421,8 @@ def score_alert(
 ) -> dict[str, Any]:
     """Score one alert. Without `context`, the alert is treated as if it arrived alone
     (no burst, no port-scan or travel history). Use score_alerts() for a whole file."""
-    cfg = get_config(cfg)
     ts = check_alert(alert)
-    profile_name, budgets = _profile(cfg, profile)
+    profile_name, budgets, cfg = resolve_profile(get_config(cfg), profile)
     t = cfg["triage"]
     levels = t["levels"]
     iocs = iocs if iocs is not None else load_iocs(cfg)
@@ -436,9 +470,12 @@ def score_alert(
     if ioc_conf > 0 and _more_urgent(floors["ioc_match"], priority) != priority:
         priority = floors["ioc_match"]
         floor_notes.append(f"raised to {priority}: IOC match")
-    if tech_weight >= floors["mitre_min_weight"] and _more_urgent(floors["mitre_floor"], priority) != priority:
-        priority = floors["mitre_floor"]
-        floor_notes.append(f"raised to {priority}: high-impact technique {technique}")
+    for rule in sorted(floors["mitre"], key=lambda f: -f["min_weight"]):
+        if tech_weight >= rule["min_weight"]:
+            if _more_urgent(rule["priority"], priority) != priority:
+                priority = rule["priority"]
+                floor_notes.append(f"raised to {priority}: high-impact technique {technique}")
+            break
 
     pieces = [f"{c['detail']} +{_fmt(c['points'])}/{_fmt(c['max'])}" for c in components.values()]
     rationale = f"{PRIORITY_LABELS[priority]} (score {_fmt(score)}/{t['max_score']}): " + "; ".join(pieces)
@@ -477,7 +514,7 @@ def score_alerts(
     """Score a whole batch (bursts need the neighbours) and return the ranked queue."""
     cfg = get_config(cfg)
     alerts = list(alerts)
-    context = build_context(alerts, cfg)
+    context = build_context(alerts, cfg, profile)
     iocs = load_iocs(cfg)
     return rank_queue([score_alert(a, profile, context, cfg, iocs) for a in alerts])
 
