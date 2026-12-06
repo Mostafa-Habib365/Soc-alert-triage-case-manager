@@ -135,20 +135,38 @@ def ingest_file(
     """Read a synthetic CSV/JSON alert file, validate every row, write valid rows
     to `alerts` and rejected rows to `quarantine`, and update the `runs` manifest.
     """
+    file_path = Path(path)
+    if not file_path.exists():
+        raise FileNotFoundError(f"Alert input file not found: {file_path}")
+    return ingest_bytes(conn, file_path.read_bytes(), file_path.name, cfg, run_id, dataset_file=str(file_path))
+
+
+def ingest_bytes(
+    conn: sqlite3.Connection,
+    raw_bytes: bytes,
+    filename: str,
+    cfg: Mapping[str, Any],
+    run_id: str,
+    *,
+    dataset_file: str | None = None,
+) -> IngestResult:
+    """Same as `ingest_file`, for content already in memory (a Streamlit upload).
+
+    `filename` picks the parser by extension and is stored as
+    `quarantine.source_file`; nothing is written to disk.
+    """
     _check_safety_config(cfg)
     if not run_id or not str(run_id).strip():
         raise ValueError("run_id must be a non-empty string")
 
-    file_path = Path(path)
-    if not file_path.exists():
-        raise FileNotFoundError(f"Alert input file not found: {file_path}")
-
+    file_path = Path(filename)
     ext = _check_format_allowed(file_path, cfg)
-    raw_bytes = file_path.read_bytes()
     dataset_sha256 = hashlib.sha256(raw_bytes).hexdigest()
 
     try:
-        text = raw_bytes.decode("utf-8")
+        # utf-8-sig drops the byte-order mark Excel writes at the start of
+        # "CSV UTF-8" files; otherwise the first header becomes "﻿alert_id".
+        text = raw_bytes.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         text = ""
         decode_err = QuarantineNotice("PARSE_ERROR", f"file is not valid UTF-8: {exc}")
@@ -246,7 +264,7 @@ def ingest_file(
                 dataset_sha256 = COALESCE(runs.dataset_sha256, excluded.dataset_sha256),
                 seed           = COALESCE(runs.seed, excluded.seed)
             """,
-            (run_id, str(file_path), dataset_sha256, seed_val),
+            (run_id, dataset_file or file_path.name, dataset_sha256, seed_val),
         )
 
         if valid_rows:
