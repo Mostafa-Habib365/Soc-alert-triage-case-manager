@@ -54,7 +54,7 @@ docs/meetings/            sync notes
 ## Documentation
 
 - [Architecture and module interfaces](docs/architecture.md)
-- [Triage engine: scoring formula, baselines, CLI](docs/triage_engine.md)
+- [Triage engine: scoring formula, baselines, profiles, tuning, FP/FN cases](docs/triage_engine.md)
 - [How we work: branches, commits, reviews, safety rules](CONTRIBUTING.md)
 
 ## Safety and ethics
