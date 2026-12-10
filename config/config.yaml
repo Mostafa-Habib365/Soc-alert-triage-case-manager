@@ -118,6 +118,16 @@ triage:
     fifo_priority: P3                               # FIFO has no triage signal: every alert gets this
     severity_to_priority: {critical: P1, high: P2, medium: P3, low: P4, info: P4}
 
+evaluation:                      # held-out benchmark + case reports (Farah, Phase 2)
+  top_k: 20                     # Top-20 Critical Recall: share of attacks in the first k queue rows
+  flagged_priorities: [P1, P2, P3]   # "flagged" tier = alert needs an analyst
+  urgent_priorities: [P1, P2]        # "urgent" tier = alert goes to the top of the queue
+  profiles: [balanced, high_sensitivity, low_noise]
+  consistency_runs: 5           # shuffled re-runs used for Triage Consistency
+  case_window_minutes: 15       # alert-to-case window, as in the Phase 2 plan (Azoz's correlation)
+  heldout_standin_seed: 2026    # stand-in held-out set until data/heldout_test_alerts.json is pushed
+  heldout_size: 600
+
 correlation:
   window_minutes: 30
   group_by: [host, user]
