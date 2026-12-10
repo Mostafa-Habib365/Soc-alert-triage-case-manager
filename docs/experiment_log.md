@@ -36,7 +36,7 @@ Each run also writes `exports/eval/<run_id>/` with `heldout_metrics.csv`, `heldo
 | 10 Dec | Alert-to-Case Reduction = 1 − cases / alerts in the input; cases built by Azoz's `correlate_alerts_to_cases` (15-min window) on the alerts each method flags | Keeps one definition for every method. Reported with case sizes, because a few giant cases also "reduce" workload. |
 | 10 Dec | Triage Consistency = share of alerts with the same priority and score over 5 shuffled re-runs | Checks that the queue does not depend on input order. |
 | 10 Dec | Ground truth (`label`, `scenario`, `raw`) is removed before any method runs and before the case database is built | `correlation._infer_alert_signal` falls back to `label`/`scenario`; giving it blind alerts prevents leakage. |
-| 10 Dec | Profiles were frozen before this run (config as of commit `7f68971`) | No tuning on the held-out set. |
+| 10 Dec | Profiles were frozen before this run (`triage` section unchanged since commit `7f68971` on Mostafa-Phase-2) | No tuning on the held-out set. |
 
 ## Runs
 
