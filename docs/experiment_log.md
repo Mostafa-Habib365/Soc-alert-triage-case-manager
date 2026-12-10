@@ -1,0 +1,99 @@
+# Experiment Log
+
+Owner: Farah (Student 5) · CN5010 P1 SOC Alert Triage & Incident Case Manager
+
+This log is the record the plan requires (§10 of the assessment plan): data provenance, version, timestamps,
+parameters, inclusion/exclusion decisions and software versions for every run whose numbers may appear in the
+report or the paper. **A number that is not in this log does not go in the paper.**
+
+## How to add a run
+
+```bash
+python -m soc_triage.evaluate benchmark <held-out file> --allow-heldout --log docs/experiment_log.md --note "why this run"
+```
+
+Each run also writes `exports/eval/<run_id>/` with `heldout_metrics.csv`, `heldout_per_scenario.csv`,
+`run_manifest.json` (dataset and config SHA-256, git commit, Python and package versions) and the log entry.
+`exports/` is not committed, so copy the CSVs of any run the paper cites into `docs/results/`.
+
+## Datasets
+
+| Name | File | Seed | Alerts (benign / malicious) | Used for | Who |
+| --- | --- | --- | --- | --- | --- |
+| Dev | generator, `--benign-count 364` | 42 (`project.seed`) | 400 (364 / 36) | Tuning the triage profiles (Mostafa, 7 Dec) | Mostafa |
+| Tuning check | generator | 7 | 400 (364 / 36) | Mostafa's check of the chosen profiles | Mostafa |
+| **Held-out stand-in** | `python -m soc_triage.evaluate standin` → `exports/heldout/heldout_test_alerts.json` | 2026 (`evaluation.heldout_standin_seed`) | 600 (564 / 36) | Phase 2 benchmark below | Farah |
+| Held-out (planned) | `data/heldout_test_alerts.json` | Ziad's choice | 600 | Final paper numbers, once pushed | Ziad |
+
+## Decisions (inclusion / exclusion)
+
+| Date | Decision | Why |
+| --- | --- | --- |
+| 10 Dec | Use a generated stand-in held-out set (seed 2026, 600 alerts) | `dev_alerts.json` and `heldout_test_alerts.json` are not on any branch yet. Seed 2026 was never used for tuning (42 and 7 were). Re-run on Ziad's file when it lands. |
+| 10 Dec | Positives are `label == malicious`; P1–P3 = "flagged", P1–P2 = "urgent" | The dataset has a binary label, not a `ground_truth_priority`, so per-priority accuracy cannot be measured. Same tiers as Mostafa's tuning. |
+| 10 Dec | Macro-F1 = mean of the malicious-class and benign-class F1 at the same tier | Binary labels; macro-F1 stops the large benign class from hiding poor attack detection. |
+| 10 Dec | "Critical" in Top-20 Critical Recall = malicious | No separate criticality label exists. |
+| 10 Dec | Alert-to-Case Reduction = 1 − cases / alerts in the input; cases built by Azoz's `correlate_alerts_to_cases` (15-min window) on the alerts each method flags | Keeps one definition for every method. Reported with case sizes, because a few giant cases also "reduce" workload. |
+| 10 Dec | Triage Consistency = share of alerts with the same priority and score over 5 shuffled re-runs | Checks that the queue does not depend on input order. |
+| 10 Dec | Ground truth (`label`, `scenario`, `raw`) is removed before any method runs and before the case database is built | `correlation._infer_alert_signal` falls back to `label`/`scenario`; giving it blind alerts prevents leakage. |
+| 10 Dec | Profiles were frozen before this run (config as of commit `7f68971`) | No tuning on the held-out set. |
+
+## Runs
+
+### eval-20261210T193449Z
+
+- Started / finished (UTC): 2026-12-10T19:34:49Z / 2026-12-10T19:34:50Z
+- Dataset: `exports/heldout/heldout_test_alerts.json`, SHA-256 `f4d9532db75c49f909a68a89808731e8793e40b0755638f9ea9a4b52bd766df4`
+- Config: `config/config.yaml`, SHA-256 `f6b574a004668af9d3c30de6d9752487b4430821d78820a1e89e4d1fae2bcc8a`
+- Code: git `6e4e1ce5ee9168ff5cc8561926e2e23cce6dc33e`; Python 3.13.18; Linux-6.18.44-fc-v1478-x86_64-with-glibc2.39
+- Seed 42; alerts evaluated 600; rejected 0
+- Parameters: {"top_k": 20, "flagged_priorities": ["P1", "P2", "P3"], "urgent_priorities": ["P1", "P2"], "profiles": ["balanced", "high_sensitivity", "low_noise"], "consistency_runs": 5, "case_window_minutes": 15, "heldout_standin_seed": 2026, "heldout_size": 600}
+- Note: Phase 2 benchmark on the seed-2026 stand-in held-out set; profiles frozen from Mostafa-Phase-2
+
+| Method | Profile | Flagged P / R / F1 | Macro-F1 | Urgent P / R | Top-20 | Reduction % | Coverage | Consistency |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Proposed | balanced | 0.767 / 0.917 / 0.835 | 0.912 | 0.966 / 0.778 | 0.950 | 97.7 | 0.917 | 1.000 |
+| Proposed | high_sensitivity | 0.291 / 0.944 / 0.444 | 0.682 | 0.800 / 0.889 | 0.950 | 93.0 | 0.944 | 1.000 |
+| Proposed | low_noise | 0.816 / 0.861 / 0.838 | 0.914 | 0.875 / 0.194 | 0.950 | 98.2 | 0.861 | 1.000 |
+| Baseline A (FIFO) | - | 0.060 / 1.000 / 0.113 | 0.057 | 0.000 / 0.000 | 0.000 | 95.0 | 1.000 | 1.000 |
+| Baseline B (raw severity) | - | 0.700 / 0.194 / 0.304 | 0.638 | 0.000 / 0.000 | 0.350 | 99.3 | 0.194 | 1.000 |
+
+Copies of this run's outputs: [`docs/results/heldout_metrics_2026-12-10.csv`](results/heldout_metrics_2026-12-10.csv),
+[`heldout_per_scenario_2026-12-10.csv`](results/heldout_per_scenario_2026-12-10.csv) and
+[`run_manifest_2026-12-10.json`](results/run_manifest_2026-12-10.json).
+
+Extra counts from the CSV (same run):
+
+| Method | Profile | P1 / P2 / P3 / P4 | Flagged TP / FP / FN | Cases (benign-only) | Largest case | Mean rank of attacks | Scenarios detected |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Proposed | balanced | 0 / 29 / 14 / 557 | 33 / 10 / 3 | 14 (8) | 22 | 37.1 | 6 / 6 |
+| Proposed | high_sensitivity | 23 / 17 / 77 / 483 | 34 / 83 / 2 | 42 (36) | 23 | 38.8 | 6 / 6 |
+| Proposed | low_noise | 0 / 8 / 30 / 562 | 31 / 7 / 5 | 11 (6) | 22 | 39.8 | 5 / 6 (misses R002 off-hours admin) |
+| Baseline A (FIFO) | - | 0 / 0 / 600 / 0 | 36 / 564 / 0 | 30 (25) | 212 | 303.8 | 6 / 6 (everything is P3) |
+| Baseline B (raw severity) | - | 0 / 0 / 10 / 590 | 7 / 3 / 29 | 4 (3) | 7 | 273.8 | 1 / 6 (only R001) |
+
+Observations (for the Results and Discussion sections; not yet agreed by the team):
+
+1. Balanced gives the best trade-off: macro-F1 0.912 against 0.057 (FIFO) and 0.638 (raw severity), urgent precision 0.966 with urgent recall 0.778, and 19 of the first 20 queue rows are attacks.
+2. Low-Noise's dev-set promise ("no benign alert above P4") does not hold on unseen data: 7 benign alerts reach P3. It also misses the off-hours admin login.
+3. FIFO's 95.0% "reduction" is not a real saving: correlating every alert chains them into a 212-alert case. Reduction % must always be read with the case sizes and the coverage.
+4. Balanced leaves 3 attack alerts outside every case (coverage 0.917): the first two probes of the port scan and the first login of the impossible-travel pair, the same misses Mostafa documented on the dev set.
+5. Triage Consistency is 1.000 for every method: the queue does not depend on input order.
+
+### Supplementary: five stand-in seeds (2026–2030), mean ± SD
+
+Command: `python -m soc_triage.evaluate sweep --seeds 2026 2027 2028 2029 2030` (10 Dec 2026, same config as above).
+
+| Method | Profile | Flagged F1 | Macro-F1 | Urgent recall | Top-20 | Reduction % | Coverage |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Proposed | balanced | 0.775 ± 0.048 | 0.879 ± 0.026 | 0.778 ± 0.000 | 0.980 ± 0.027 | 96.9 ± 0.6 | 0.917 ± 0.000 |
+| Proposed | high_sensitivity | 0.408 ± 0.028 | 0.656 ± 0.020 | 0.889 ± 0.000 | 0.980 ± 0.027 | 91.6 ± 1.3 | 0.950 ± 0.012 |
+| Proposed | low_noise | 0.808 ± 0.028 | 0.897 ± 0.015 | 0.194 ± 0.000 | 0.980 ± 0.027 | 98.0 ± 0.2 | 0.861 ± 0.000 |
+| Baseline A (FIFO) | - | 0.113 ± 0.000 | 0.057 ± 0.000 | 0.000 ± 0.000 | 0.000 ± 0.000 | 95.4 ± 1.3 | 1.000 ± 0.000 |
+| Baseline B (raw severity) | - | 0.284 ± 0.014 | 0.627 ± 0.008 | 0.000 ± 0.000 | 0.350 ± 0.000 | 98.8 ± 0.4 | 0.194 ± 0.000 |
+
+**Threat to validity found here.** Urgent recall has zero spread because the generator plants the *same* 36 attacks
+(same users, hosts, IPs and minute offsets) for every seed; only the benign background changes. So a "held-out" set
+from another seed tests false positives on new benign traffic, but not detection of new attacks. Before the final
+run, the held-out set needs varied attacks (different hosts, users, timings, scan sizes, a low-and-slow probe).
+To raise with Ziad (dataset) and Mostafa (tuning).
