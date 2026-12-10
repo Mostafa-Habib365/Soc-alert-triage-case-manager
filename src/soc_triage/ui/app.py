@@ -1,97 +1,114 @@
-import sqlite3
+import sys
+import tempfile
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "src"))
 
 import pandas as pd
 import streamlit as st
 
-from logic import priority
+from soc_triage.triage.triage_engine import run_method
+from soc_triage.cases import (CaseError, add_note, change_status, correlate_alerts_to_cases,
+                              create_case, get_case_kill_chain, get_case_timeline, list_cases)
+from soc_triage.config import load_config
+from soc_triage.db.init_db import connect, init_db
+from soc_triage.ingest import generate_synthetic_alerts, ingest_file, write_synthetic_dataset
 
-SCHEMA = Path(__file__).resolve().parents[1] / "db" / "schema.sql"
 STATUSES = ["New", "Triaged", "Investigating", "Contained", "Closed", "False Positive"]
 
 st.set_page_config(page_title="SOC Dashboard", layout="wide")
-if not SCHEMA.exists():
-    st.error("schema.sql not found. Do Step 1 (Git > Pull) first.")
-    st.stop()
-
 db_path = st.sidebar.text_input("SQLite DB path", "data/soc.db")
-Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+init_db(db_path)
 
 
-def run(sql, args=(), write=False):
-    conn = sqlite3.connect(db_path)
-    conn.execute("PRAGMA foreign_keys = ON")
-    conn.row_factory = sqlite3.Row
+def db(fn, *a, **k):
+    conn = connect(db_path)
     try:
-        with conn:
-            cur = conn.execute(sql, args)
-            return [] if write else [dict(r) for r in cur.fetchall()]
+        return fn(conn, *a, **k)
     finally:
         conn.close()
 
 
-conn0 = sqlite3.connect(db_path)
-conn0.executescript(SCHEMA.read_text(encoding="utf-8"))
-conn0.close()
+def q(sql, args=()):
+    return db(lambda c: [dict(r) for r in c.execute(sql, args)])
 
-if st.sidebar.button("Load demo data (click once)"):
-    run("INSERT OR IGNORE INTO rules (rule_id,name,description,severity) VALUES ('R1','Demo','Demo rule','high')", write=True)
-    for i, (h, s) in enumerate([("pc1", 10), ("pc2", 45), ("srv1", 85), ("srv2", 95)], 1):
-        run("INSERT OR IGNORE INTO alerts (alert_id,timestamp,source,event_type,host) VALUES (?,?,?,?,?)",
-            (f"DEMO{i}", "2026-12-05T10:00:00Z", "auth", "login_failed", h), write=True)
-        run("INSERT INTO detections (alert_id,rule_id,score,severity,explanation) "
-            "SELECT id,'R1',?,'high','Demo: repeated failed logins' FROM alerts WHERE alert_id=?",
-            (s, f"DEMO{i}"), write=True)
+
+if st.sidebar.button("Load sample data (click once)"):
+    with tempfile.TemporaryDirectory() as tmp:
+        csv_file = write_synthetic_dataset(
+            generate_synthetic_alerts(seed=42, benign_count=40, include_attacks=True), Path(tmp) / "s.csv")
+        db(ingest_file, csv_file, load_config(str(ROOT / "config" / "config.yaml")), run_id="dashboard-demo")
+    st.sidebar.success("Loaded")
 
 st.title("SOC Alert Triage Dashboard")
 t1, t2, t3, t4 = st.tabs(["Alert Queue", "Incident Cases", "Case Editor", "Quarantine & Benchmarks"])
-
-df = pd.DataFrame(run(
-    "SELECT a.id, a.alert_id, a.timestamp, a.host, a.event_type, COALESCE(MAX(d.score),0) AS score "
-    "FROM alerts a LEFT JOIN detections d ON d.alert_id=a.id GROUP BY a.id ORDER BY score DESC"))
+cases = db(list_cases)
 
 with t1:
-    if df.empty:
-        st.info("No alerts yet. Click 'Load demo data' in the sidebar.")
+    alerts = q("SELECT * FROM alerts")
+    if not alerts:
+        st.info("No alerts yet. Click 'Load sample data' in the sidebar.")
     else:
-        df["priority"] = df["score"].apply(priority)
+        cfg = load_config(str(ROOT / "config" / "config.yaml"))
+        res = pd.DataFrame(run_method("proposed", alerts, cfg, "balanced"))
+        view = res[["rank", "alert_id", "timestamp", "score", "priority", "mitre_technique", "rationale"]]
         pick = st.multiselect("Filter priority", ["P1", "P2", "P3", "P4"])
-        st.dataframe(df[df["priority"].isin(pick)] if pick else df, use_container_width=True)
-        aid = st.selectbox("Inspect alert (row id)", df["id"])
-        st.write("Why it was scored:")
-        st.dataframe(pd.DataFrame(run(
-            "SELECT rule_id, score, severity, explanation FROM detections WHERE alert_id=?", (aid,))))
+        st.dataframe(view[view["priority"].isin(pick)] if pick else view, use_container_width=True)
+        aid = st.selectbox("Inspect alert", view["alert_id"])
+        st.write("Why it was scored:", res[res["alert_id"] == aid].iloc[0]["rationale"])
 
 with t2:
-    st.dataframe(pd.DataFrame(run(
-        "SELECT c.id, c.title, c.status, c.severity, COUNT(ca.alert_id) AS alerts "
-        "FROM cases c LEFT JOIN case_alerts ca ON ca.case_id=c.id GROUP BY c.id")), use_container_width=True)
-    st.info("Automatic alert-to-case grouping will appear here once Student 3 finishes it.")
+    if st.button("Run alert-to-case correlation"):
+        ids = db(correlate_alerts_to_cases)
+        st.success(f"{len(ids)} case(s) created or updated")
+        st.rerun()
+    if not cases:
+        st.info("No cases yet. Load sample data, then run correlation.")
+    else:
+        st.dataframe(pd.DataFrame(cases)[["id", "title", "status", "priority", "alert_count"]],
+                     use_container_width=True)
+        cid = st.selectbox("Show kill chain and timeline for case", [c["id"] for c in cases])
+        kc = db(get_case_kill_chain, cid)
+        st.subheader("Kill chain")
+        st.write(" → ".join(f"{s['stage']} ({', '.join(s['techniques'])})" for s in kc) or "No techniques mapped")
+        st.subheader("Timeline")
+        st.dataframe(pd.DataFrame(db(get_case_timeline, cid))[
+            ["timestamp", "kind", "stage", "mitre_technique", "summary"]], use_container_width=True)
 
 with t3:
     title = st.text_input("New case title")
     sev = st.selectbox("Severity", ["low", "medium", "high", "critical"])
     if st.button("Create case") and title:
-        run("INSERT INTO cases (title, severity) VALUES (?,?)", (title, sev), write=True)
+        db(create_case, title, sev, "analyst")
         st.rerun()
-    ids = [c["id"] for c in run("SELECT id FROM cases")]
-    if ids:
-        cid = st.selectbox("Case ID", ids)
+    if cases:
+        cid3 = st.selectbox("Case ID", [c["id"] for c in cases], key="edit_case")
         status = st.selectbox("Status", STATUSES)
         note = st.text_area("Analyst note")
         if st.button("Save"):
-            run("UPDATE cases SET status=?, updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now'), "
-                "closed_at=CASE WHEN ? IN ('Closed','False Positive') "
-                "THEN strftime('%Y-%m-%dT%H:%M:%SZ','now') END WHERE id=?", (status, status, cid), write=True)
-            if note.strip():
-                run("INSERT INTO notes (case_id,author,body) VALUES (?,?,?)", (cid, "analyst", note), write=True)
-            run("INSERT INTO audit_log (entity_type,entity_id,action,field,new_value,actor) "
-                "VALUES ('case',?,'status_change','status',?,'analyst')", (str(cid), status), write=True)
-            st.success("Saved")
-        st.dataframe(pd.DataFrame(run("SELECT author, body, created_at FROM notes WHERE case_id=?", (cid,))))
+            try:
+                db(change_status, cid3, status, "analyst")
+                if note.strip():
+                    db(add_note, cid3, "analyst", note)
+                st.success("Saved")
+            except CaseError as e:
+                st.error(str(e))
+        st.dataframe(pd.DataFrame(q("SELECT author, body, created_at FROM notes WHERE case_id=?", (cid3,))))
 
 with t4:
-    q = run("SELECT reason_code, row_number, reason_detail, source_file FROM quarantine")
-    st.metric("Quarantined records", len(q))
-    st.dataframe(pd.DataFrame(q), use_container_width=True)
-    st.info("Student 5's benchmark results will appear here.")
+    quar = q("SELECT reason_code, row_number, reason_detail, source_file FROM quarantine")
+    st.metric("Quarantined records", len(quar))
+    st.dataframe(pd.DataFrame(quar), use_container_width=True)
+    st.subheader("Held-out benchmark summary")
+    files = sorted((ROOT / "docs" / "results").glob("heldout_metrics_*.csv"))
+    if not files:
+        st.info("No heldout_metrics_*.csv found in docs/results.")
+    else:
+        m = pd.read_csv(files[-1])
+        m["name"] = m["method"] + " " + m["profile"].replace("-", "")
+        cols = ["flagged_precision", "flagged_recall", "flagged_f1", "flagged_macro_f1", "urgent_recall",
+                "top_k_critical_recall", "alert_to_case_reduction_pct", "malicious_coverage"]
+        st.caption(f"Source: {files[-1].name}")
+        st.dataframe(m[["name"] + cols], use_container_width=True)
+        st.bar_chart(m.set_index("name")[["flagged_f1", "urgent_recall", "top_k_critical_recall"]])
