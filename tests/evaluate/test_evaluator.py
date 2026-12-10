@@ -286,3 +286,10 @@ def test_cli_standin_refuses_dev_seed(tmp_path: Path, cfg: dict) -> None:
 
 def test_cli_report_needs_db(tmp_path: Path) -> None:
     assert cli_main(["--config", str(CONFIG), "report", "--db", str(tmp_path / "none.db"), "--all"]) == 2
+
+
+def test_cli_sweep_refuses_dev_seed_and_prints_table(capsys, cfg: dict) -> None:
+    assert cli_main(["--config", str(CONFIG), "sweep", "--seeds", str(cfg["project"]["seed"])]) == 2
+    assert cli_main(["--config", str(CONFIG), "sweep", "--seeds", "2026"]) == 0
+    out = capsys.readouterr().out
+    assert "| Proposed | balanced |" in out and "| Baseline A (FIFO) | - |" in out

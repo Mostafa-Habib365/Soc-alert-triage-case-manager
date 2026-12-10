@@ -94,6 +94,38 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
     return 0
 
 
+SWEEP_METRICS = ("flagged_f1", "flagged_macro_f1", "urgent_recall", "top_k_critical_recall",
+                 "alert_to_case_reduction_pct", "malicious_coverage")
+
+
+def cmd_sweep(args: argparse.Namespace) -> int:
+    """Robustness check: the benchmark on several generator seeds, as mean +- SD (Markdown table)."""
+    import statistics
+
+    cfg = load_config(args.config)
+    if cfg["project"]["seed"] in args.seeds:
+        print("Leave out project.seed: it is the dev/tuning seed.", file=sys.stderr)
+        return 2
+    size = cfg["evaluation"]["heldout_size"]
+    agg: dict[tuple[str, str], dict[str, list[float]]] = {}
+    for seed in args.seeds:
+        attacks = sum(r["label"] == "malicious" for r in generate_synthetic_alerts(seed=seed, benign_count=0))
+        rows, _ = evaluate_heldout(generate_synthetic_alerts(seed=seed, benign_count=size - attacks), cfg)
+        for r in rows:
+            for m in SWEEP_METRICS:
+                agg.setdefault((r["method"], r["profile"]), {}).setdefault(m, []).append(r[m])
+    print("| Method | Profile | Flagged F1 | Macro-F1 | Urgent recall | Top-20 | Reduction % | Coverage |")
+    print("| --- | --- | --- | --- | --- | --- | --- | --- |")
+    for (method, profile), ms in agg.items():
+        cells = []
+        for m, v in ms.items():
+            sd = statistics.stdev(v) if len(v) > 1 else 0.0
+            cells.append(f"{statistics.mean(v):.1f} ± {sd:.1f}" if m.endswith("pct")
+                         else f"{statistics.mean(v):.3f} ± {sd:.3f}")
+        print(f"| {method} | {profile} | " + " | ".join(cells) + " |")
+    return 0
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     db = Path(args.db)
     if not db.exists():
@@ -135,6 +167,10 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--log", help="append the run to this experiment log (e.g. docs/experiment_log.md)")
     b.add_argument("--note", help="free-text note recorded with the run")
     b.set_defaults(func=cmd_benchmark)
+
+    w = sub.add_parser("sweep", help="benchmark several generator seeds (robustness check)")
+    w.add_argument("--seeds", type=int, nargs="+", default=[2026, 2027, 2028, 2029, 2030])
+    w.set_defaults(func=cmd_sweep)
 
     r = sub.add_parser("report", help="export forensic case reports")
     r.add_argument("--db", default="data/soc.db")
