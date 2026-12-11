@@ -6,8 +6,8 @@
 #
 # Works in Git Bash on Windows and in bash on macOS/Linux. Safe to re-run:
 # the venv, database and sample run are reused if they already exist.
-# Needs internet only for `pip install`; the app itself makes no network calls.
-# DRAFT (Phase 2): finalise once the dashboard is merged (due Thu 10 Dec).
+# Needs internet only for `pip install`; the app itself makes no network calls
+# (.streamlit/config.toml keeps the dashboard on localhost with no usage stats).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -57,7 +57,8 @@ if [ "${1:-}" = "--run" ]; then
     for candidate in src/soc_triage/ui/app.py src/soc_triage/app/app.py; do
         if [ -f "$candidate" ]; then APP="$candidate"; break; fi
     done
-    [ -n "$APP" ] || { echo "Dashboard not merged yet; setup is done." >&2; exit 0; }
+    [ -n "$APP" ] || { echo "Dashboard (src/soc_triage/ui/app.py) not found; setup is done." >&2; exit 1; }
+    echo "Starting the dashboard: open http://localhost:8501 (Ctrl+C stops it)"
     exec "$VPY" -m streamlit run "$APP"
 fi
 
