@@ -10,10 +10,37 @@ Team project for our Database course: **Farah** (lead), **Adham**, **Zeyad**, **
 
 Requires Python 3.11 or newer. No internet access is needed after installing packages, and no credentials are needed at all.
 
+### One command
+
 ```bash
 git clone https://github.com/Mostafa-Habib365/soc-alert-triage-case-manager.git
 cd soc-alert-triage-case-manager
+./setup.sh          # Windows: run it from Git Bash
+```
 
+`setup.sh` creates `.venv`, installs the pinned packages, creates `data/soc.db`, loads the sample synthetic alerts (`data/synthetic/synthetic_alerts.csv`, run id `sample`) and runs the tests. `./setup.sh --run` does the same and then starts the Streamlit dashboard at <http://localhost:8501>. Re-running it is safe: the venv, database and sample run are reused. A first run takes about 2 minutes, mostly `pip install`.
+
+### Dashboard
+
+```bash
+./setup.sh --run                                   # or, with the venv active:
+streamlit run src/soc_triage/ui/app.py             # always from the repo root
+```
+
+Open <http://localhost:8501>. The tabs are Alert Queue (scored alerts and why each was scored), Incident Cases, Case Editor (status and notes), and Quarantine & Benchmarks. `.streamlit/config.toml` keeps the dashboard offline: it listens on `localhost` only, sends no usage statistics, and skips Streamlit's external-IP lookup. Run it from the repo root so that file is used.
+
+### Troubleshooting
+
+| Problem | Fix |
+| --- | --- |
+| `./setup.sh: bad interpreter` or `$'\r': command not found` | The file got Windows line endings. Run `git checkout -- setup.sh`; `.gitattributes` keeps it LF. |
+| `Python 3.11+ not found` on Windows | `python3` can be a Microsoft Store shortcut. Install Python from python.org, or run `PYTHON=/c/path/to/python.exe ./setup.sh`. |
+| `Port 8501 is already in use` | Stop the other Streamlit window, or run `streamlit run src/soc_triage/ui/app.py --server.port 8502`. |
+| Start again from an empty database | `python -m soc_triage.db.init_db --reset`, then `./setup.sh` reloads the sample data. |
+
+### Step by step
+
+```bash
 python -m venv .venv
 # Windows:      .venv\Scripts\activate
 # macOS/Linux:  source .venv/bin/activate
@@ -31,6 +58,23 @@ Expected output of `init_db`:
 ```
 Database ready: data/soc.db (11 tables: alerts, audit_log, case_alerts, cases, detections, evidence, notes, quarantine, rules, runs, schema_version)
 ```
+
+### Loading alert files
+
+```bash
+python -m soc_triage.ingest.load data/synthetic/synthetic_alerts.csv data/synthetic/synthetic_mixed_faults.csv --run-id demo
+# run demo: 2 file(s): ... accepted, ... quarantined (BAD_IP 1, DUPLICATE_ID 1, ...)
+```
+
+All files of one command (or one dashboard upload) share a run id. Bad rows go to the `quarantine` table with a reason code; a repeated `alert_id` is kept once and the repeats are quarantined as `DUPLICATE_ID`; a file that cannot be read is reported and skipped without stopping the rest. The dashboard uses the same code through `soc_triage.ingest`:
+
+| Function | Use |
+| --- | --- |
+| `ingest_batch(conn, uploaded_files, cfg)` | load `st.file_uploader(..., accept_multiple_files=True)` results; returns counts per file and per reason |
+| `search_alerts(conn, text, filters)` | alert queue search box and filters (`host`, `user`, `src_ip`, `event_type`, `label`, `since`, `until`, ...) |
+| `filter_options(conn, column)` | values for a filter dropdown |
+| `list_quarantine(conn, run_id, reason_code)` / `quarantine_counts(conn, run_id)` | quarantine tab table and counts |
+| `run_summaries(conn)` | one row per run with accepted/quarantined totals |
 
 ## Project structure
 
