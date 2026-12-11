@@ -73,3 +73,51 @@ Running `python -m soc_triage.ingest.generator` produces `data/synthetic/synthet
 | `R005_impossible_travel` | `R005_IMPOSSIBLE_TRAVEL` | `omar` `login_success` from `EG` followed 12 minutes later from `US`. |
 | `R006_port_scan` | `R006_PORT_SCAN` | 24 `firewall` connections from `203.0.113.77` to distinct ports `1000..1023` within 2 minutes. |
 | `R007_exfiltration` | `R007_EXFILTRATION` | 18.5 MB outbound `proxy` transfer on `ws-03` ($z \gg 3.0$ over `ws-03`'s 16 baseline events). |
+
+---
+
+## 5. Evaluation Datasets: Dev and Held-Out (`soc_triage.ingest.datasets`)
+
+Owner: Zeyad. Regenerate with `python -m soc_triage.ingest.datasets`; the same seed always gives the same files.
+
+| File | Alerts | Malicious | Days (UTC, nights included) | Seed | Ids | Use |
+| --- | --- | --- | --- | --- | --- | --- |
+| `data/synthetic/dev_alerts.json` | 400 | 66 (16.5 %) | 9 – 12 Nov 2026 | `project.seed × 100 + 1` = 4201 | `DEV-00001…` | tune weights and thresholds |
+| `data/synthetic/heldout_test_alerts.json` | 600 | 91 (15.2 %) | 16 – 20 Nov 2026 | `project.seed × 100 + 2` = 4202 | `HO-00001…` | final evaluation only, **never tune on it** |
+
+Both files describe the same organisation (12 users, 12 workstations, 6 servers; two remote staff log in from GB and DE) in different weeks. The held-out file has the same scenario types as dev but new instances: other days, users, hosts, attacker IPs, timings and sizes. No attacker IP and no attack row appears in both files. Ids are assigned after sorting by time, so neighbouring ids do not reveal which alerts belong to one attack.
+
+### 5.1 Extra fields
+
+All section 2 fields are present, plus two evaluation fields. `ingest_file` accepts them but the `alerts` table has no columns for them, so after ingestion they are read from the stored source row: `json.loads(alerts.raw)["severity"]`.
+
+| Field | Values | Meaning |
+| --- | --- | --- |
+| `severity` | `low`, `medium`, `high`, `critical` | Raw severity as a sensor would report it, the input for Baseline B (raw severity only). Deliberately noisy: the scenario's base severity is kept 60 % of the time, one level lower 25 %, one level higher 15 %. So some real attacks arrive as `low` and some benign alerts as `high`, as in a real SIEM. |
+| `expected_priority` | `P1`–`P4` | Ground truth for Macro-F1, the per-priority confusion matrix and Top-20 Critical Recall. Set from the scenario table below, never from any scorer. Every benign alert is `P4`. |
+
+### 5.2 Scenarios and ground truth
+
+| Scenario (`label = malicious`) | ATT&CK | `expected_priority` | Pattern |
+| --- | --- | --- | --- |
+| `ioc_execution` | T1204.002 | P1 | process on a user's workstation whose `file_hash` is on `data/ioc/fake_iocs.txt` |
+| `exfiltration` | T1048 | P1 | one 40–400 MB upload from a workstation to an external IP |
+| `brute_force_success` | T1110.001 | P1 | the `login_success` that ends a brute force (about 60 % of brute forces) |
+| `brute_force` | T1110.001 | P2 | 6–9 `login_failed` for one user from one external IP, 8–45 s apart |
+| `password_spray` | T1110.003 | P2 | one external IP, one failed login each for 6–8 users |
+| `off_hours_admin` | T1078 | P2 | `admin`/`root`/`administrator` logs into a server 21:00–05:00 from an external IP |
+| `impossible_travel` | T1078 | P2 | office login from EG, then the same user from US/BR/JP/AU/CA/MX 5–50 min later (both rows) |
+| `port_scan` | T1046 | P3 | 20–23 distinct ports on one server from one IP within about 2 minutes |
+| `rare_tool` | TA0002 | P3 | a dual-use admin tool (`rclone.exe`, `psexesvc.exe`, …) run once on one workstation |
+| `slow_port_probe` | T1046 | P3 | 8–10 ports, one every 3–6 minutes at night: **designed false negative** for any 5-minute scan window |
+
+P1 means act now (code is running, data is leaving, or an account was taken). P2 means an account is probably under attack. P3 means reconnaissance or a weak signal.
+
+| Benign trap (`label = benign`, P4) | Why it looks suspicious (false-positive example) |
+| --- | --- |
+| `benign_admin_patching` | `admin` logs into all 6 servers at about 22:00 and runs `unattended-upgrade` (the "sysadmin bulk SSH patching" FP) |
+| `benign_vuln_scan` | the authorised scanner `192.0.2.250` touches 20–22 ports on a server in under 2 minutes |
+| `benign_backup_transfer` | `srv-backup-01` sends 2–5 GB to `198.51.100.200` every night |
+| `benign_business_travel` | EG login, then GB 7–10 hours later: far apart, but possible by plane |
+| `benign_typo_logins` | 2–4 failed logins, then a success, from the user's own workstation |
+| `benign_auth`, `benign_edr`, `benign_firewall`, `benign_proxy`, `benign_dns` | ordinary background, 90 % in working hours (07:00–19:00 UTC) |
