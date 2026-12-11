@@ -12,6 +12,7 @@ import copy
 import csv
 import hashlib
 import json
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -21,10 +22,13 @@ from soc_triage.config import ConfigError, load_config, validate_config
 from soc_triage.db.init_db import connect, init_db
 from soc_triage.evaluate import (
     METRIC_COLUMNS,
+    PREDICTION_COLUMNS,
+    SENSITIVITY_COLUMNS,
     EvaluationError,
     evaluate_heldout,
     export_all_case_reports,
     export_case_report,
+    sensitivity_analysis,
     split_ground_truth,
     tier_metrics,
     top_k_critical_recall,
@@ -274,6 +278,10 @@ def test_cli_standin_and_benchmark_write_outputs(tmp_path: Path) -> None:
     run_dir = next((tmp_path / "o").iterdir())
     with (run_dir / "heldout_metrics.csv").open() as fh:
         assert len(list(csv.DictReader(fh))) == 5
+    with (run_dir / "heldout_predictions.csv").open() as fh:
+        reader = csv.DictReader(fh)
+        assert tuple(reader.fieldnames) == PREDICTION_COLUMNS
+        assert len(list(reader)) == 5 * 600
     manifest = json.loads((run_dir / "run_manifest.json").read_text())
     assert manifest["dataset_sha256"] == hashlib.sha256(held.read_bytes()).hexdigest()
     assert "| Proposed | balanced |" in log.read_text()
@@ -293,3 +301,77 @@ def test_cli_sweep_refuses_dev_seed_and_prints_table(capsys, cfg: dict) -> None:
     assert cli_main(["--config", str(CONFIG), "sweep", "--seeds", "2026"]) == 0
     out = capsys.readouterr().out
     assert "| Proposed | balanced |" in out and "| Baseline A (FIFO) | - |" in out
+
+
+# --- Per-alert predictions ---------------------------------------------------------------------
+def test_predictions_one_row_per_alert_and_match_metrics(gen_alerts: list[dict], cfg: dict) -> None:
+    preds: list[dict] = []
+    rows, _ = evaluate_heldout(gen_alerts, cfg, predictions=preds)
+    truth = {a["alert_id"]: a["label"] for a in gen_alerts}
+    assert len(preds) == len(rows) * len(gen_alerts)
+    assert all(set(PREDICTION_COLUMNS) <= set(p) for p in preds)
+    for row in rows:
+        mine = [p for p in preds if p["method"] == row["method"] and p["profile"] == row["profile"]]
+        assert [p["rank"] for p in mine] == list(range(1, len(gen_alerts) + 1))
+        assert all(p["label"] == truth[p["alert_id"]] for p in mine)
+        assert sum(p["flagged"] and p["label"] == "malicious" for p in mine) == row["flagged_tp"]
+        assert sum(p["urgent"] and p["label"] == "benign" for p in mine) == row["urgent_fp"]
+        assert sum(p["flagged_correct"] for p in mine) == row["flagged_tp"] + row["flagged_tn"]
+
+
+def test_predictions_do_not_change_metrics(gen_alerts: list[dict], cfg: dict) -> None:
+    drop = {"runtime_ms"}
+    plain, _ = evaluate_heldout(gen_alerts, cfg)
+    with_preds, _ = evaluate_heldout(gen_alerts, cfg, predictions=[])
+    assert [{k: v for k, v in r.items() if k not in drop} for r in plain] == \
+        [{k: v for k, v in r.items() if k not in drop} for r in with_preds]
+
+
+# --- Threshold / window sensitivity --------------------------------------------------------------
+def test_sensitivity_zero_shift_reproduces_benchmark(gen_alerts: list[dict], cfg: dict) -> None:
+    before = copy.deepcopy(cfg)
+    sens = sensitivity_analysis(gen_alerts, cfg, shifts=[0], single_steps=[], windows=[15])
+    assert cfg == before   # the caller's config is never changed
+    bench, _ = evaluate_heldout(gen_alerts, cfg)
+    by_key = {(r["method"], r["profile"]): r for r in bench}
+    shift0 = [r for r in sens if r["sweep"] == "threshold_shift"]
+    assert len(shift0) == len(cfg["evaluation"]["profiles"])
+    for r in shift0 + [r for r in sens if r["sweep"] == "case_window"]:
+        b = by_key[(r["method"], r["profile"])]
+        for c in SENSITIVITY_COLUMNS[7:]:
+            assert r[c] == b[c], c
+    assert {r["method"] for r in sens if r["sweep"] == "case_window"} == {r["method"] for r in bench}
+
+
+def test_raising_thresholds_never_flags_more(gen_alerts: list[dict], cfg: dict) -> None:
+    sens = sensitivity_analysis(gen_alerts, cfg, shifts=[-10, 0, 10], single_steps=[], windows=[])
+    for profile in cfg["evaluation"]["profiles"]:
+        counts = [r["flagged_alerts"] for r in sens if r["profile"] == profile]
+        assert counts == sorted(counts, reverse=True)
+
+
+def test_sensitivity_skips_invalid_thresholds_and_rejects_bad_window(gen_alerts: list[dict], cfg: dict) -> None:
+    # +30 puts P1 at 110 > max_score; P2 +25 would equal P1. Both are skipped, not run.
+    sens = sensitivity_analysis(gen_alerts, cfg, shifts=[30], single_steps=[20], windows=[])
+    ths = {(r["p1_threshold"], r["p2_threshold"], r["p3_threshold"]) for r in sens}
+    assert (110, 90, 70) not in ths and (80, 80, 40) not in ths
+    assert (80, 60, 60) not in ths and (100, 60, 40) in ths
+    with pytest.raises(EvaluationError):
+        sensitivity_analysis(gen_alerts, cfg, shifts=[], single_steps=[], windows=[0])
+
+
+def test_cli_sensitivity_guard_and_output(tmp_path: Path, gen_alerts: list[dict]) -> None:
+    f = write_synthetic_dataset(gen_alerts, tmp_path / "heldout_test_alerts.json")
+    args = ["--config", str(CONFIG), "sensitivity", str(f), "--out", str(tmp_path / "o"),
+            "--shifts", "0", "10", "--steps", "5", "--windows", "15"]
+    assert cli_main(args) == 2
+    assert cli_main(args + ["--allow-heldout"]) == 0
+    run_dir = next((tmp_path / "o").iterdir())
+    assert run_dir.name.startswith("sensitivity-")
+    with (run_dir / "threshold_sensitivity.csv").open() as fh:
+        reader = csv.DictReader(fh)
+        assert tuple(reader.fieldnames) == SENSITIVITY_COLUMNS
+        sweeps = Counter(r["sweep"] for r in reader)
+    assert sweeps == {"threshold_shift": 6, "threshold_single": 9, "case_window": 5}
+    manifest = json.loads((run_dir / "run_manifest.json").read_text())
+    assert manifest["sensitivity"]["case_windows_minutes"] == [15.0]

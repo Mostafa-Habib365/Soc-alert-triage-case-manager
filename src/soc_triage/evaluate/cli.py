@@ -1,13 +1,15 @@
-"""Command line for the evaluator: `python -m soc_triage.evaluate {standin,benchmark,report}`.
+"""Command line for the evaluator: `python -m soc_triage.evaluate {standin,benchmark,sweep,sensitivity,report}`.
 
 Owner: Farah (Student 5), CN5010 Phase 2.
 
     # 1. Stand-in held-out set (only until Ziad pushes data/heldout_test_alerts.json)
     python -m soc_triage.evaluate standin --out exports/heldout/heldout_test_alerts.json
-    # 2. Held-out benchmark: metrics CSV, per-scenario CSV, run manifest, experiment-log entry
+    # 2. Held-out benchmark: metrics, per-scenario and per-alert predictions CSVs, run manifest, log entry
     python -m soc_triage.evaluate benchmark exports/heldout/heldout_test_alerts.json --allow-heldout \
         --log docs/experiment_log.md
-    # 3. Forensic case reports from an ingested + correlated database
+    # 3. Threshold and alert-to-case window sensitivity (CSV; analysis only, never for tuning)
+    python -m soc_triage.evaluate sensitivity exports/heldout/heldout_test_alerts.json --allow-heldout
+    # 4. Forensic case reports from an ingested + correlated database
     python -m soc_triage.evaluate report --db data/soc.db --case 1 --format html
     python -m soc_triage.evaluate report --db data/soc.db --all --format md
 """
@@ -24,7 +26,12 @@ from pathlib import Path
 from soc_triage.config import load_config
 from soc_triage.db.init_db import connect
 from soc_triage.evaluate.evaluator_exporter import (
+    DEFAULT_CASE_WINDOWS,
+    DEFAULT_SINGLE_STEPS,
+    DEFAULT_THRESHOLD_SHIFTS,
     METRIC_COLUMNS,
+    PREDICTION_COLUMNS,
+    SENSITIVITY_COLUMNS,
     EvaluationError,
     _fmt,
     build_manifest,
@@ -32,6 +39,7 @@ from soc_triage.evaluate.evaluator_exporter import (
     experiment_log_entry,
     export_all_case_reports,
     export_case_report,
+    sensitivity_analysis,
 )
 from soc_triage.ingest.generator import generate_synthetic_alerts, write_synthetic_dataset
 from soc_triage.triage.cli import read_alert_file
@@ -62,18 +70,25 @@ def cmd_standin(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_benchmark(args: argparse.Namespace) -> int:
-    dataset = Path(args.heldout_file)
-    if "heldout" in dataset.name.lower() and not args.allow_heldout:
+def _heldout_guard(dataset: Path, allow: bool) -> bool:
+    if "heldout" in dataset.name.lower() and not allow:
         print("This looks like the held-out set. Re-run with --allow-heldout for the final evaluation only.",
               file=sys.stderr)
+        return False
+    return True
+
+
+def cmd_benchmark(args: argparse.Namespace) -> int:
+    dataset = Path(args.heldout_file)
+    if not _heldout_guard(dataset, args.allow_heldout):
         return 2
     cfg = load_config(args.config)
     check_triage_config(cfg)
     started = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     alerts, rejected = read_alert_file(dataset, cfg)
+    predictions: list[dict] = []
     try:
-        rows, scen_rows = evaluate_heldout(alerts, cfg)
+        rows, scen_rows = evaluate_heldout(alerts, cfg, predictions=predictions)
     except EvaluationError as exc:
         print(f"Evaluation failed: {exc}", file=sys.stderr)
         return 1
@@ -83,6 +98,7 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
     _write_csv(out / "heldout_metrics.csv", rows, list(METRIC_COLUMNS))
     _write_csv(out / "heldout_per_scenario.csv", scen_rows,
                ["method", "profile", "scenario", "alerts", "flagged", "hit_rate", "detected", "best_priority"])
+    _write_csv(out / "heldout_predictions.csv", predictions, list(PREDICTION_COLUMNS))
     (out / "run_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     entry = experiment_log_entry(manifest, rows, args.note or "")
     (out / "experiment_log_entry.md").write_text(entry, encoding="utf-8")
@@ -123,6 +139,32 @@ def cmd_sweep(args: argparse.Namespace) -> int:
             cells.append(f"{statistics.mean(v):.1f} ± {sd:.1f}" if m.endswith("pct")
                          else f"{statistics.mean(v):.3f} ± {sd:.3f}")
         print(f"| {method} | {profile} | " + " | ".join(cells) + " |")
+    return 0
+
+
+def cmd_sensitivity(args: argparse.Namespace) -> int:
+    """Threshold and alert-to-case window sensitivity on one alert file, written as one CSV."""
+    dataset = Path(args.heldout_file)
+    if not _heldout_guard(dataset, args.allow_heldout):
+        return 2
+    cfg = load_config(args.config)
+    check_triage_config(cfg)
+    started = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    alerts, rejected = read_alert_file(dataset, cfg)
+    try:
+        rows = sensitivity_analysis(alerts, cfg, shifts=args.shifts, single_steps=args.steps, windows=args.windows)
+    except EvaluationError as exc:
+        print(f"Sensitivity analysis failed: {exc}", file=sys.stderr)
+        return 1
+    manifest = build_manifest(dataset, Path(args.config), cfg, len(alerts), rejected, started)
+    manifest["run_id"] = manifest["run_id"].replace("eval-", "sensitivity-", 1)
+    manifest["sensitivity"] = {"threshold_shifts": args.shifts, "single_threshold_steps": args.steps,
+                               "case_windows_minutes": args.windows}
+    out = Path(args.out) / manifest["run_id"]
+    out.mkdir(parents=True, exist_ok=True)
+    _write_csv(out / "threshold_sensitivity.csv", rows, list(SENSITIVITY_COLUMNS))
+    (out / "run_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    print(f"{len(rows)} settings evaluated on {len(alerts)} alerts. Results in {out}/")
     return 0
 
 
@@ -171,6 +213,18 @@ def main(argv: list[str] | None = None) -> int:
     w = sub.add_parser("sweep", help="benchmark several generator seeds (robustness check)")
     w.add_argument("--seeds", type=int, nargs="+", default=[2026, 2027, 2028, 2029, 2030])
     w.set_defaults(func=cmd_sweep)
+
+    e = sub.add_parser("sensitivity", help="vary the P1-P3 thresholds and the alert-to-case window (CSV)")
+    e.add_argument("heldout_file")
+    e.add_argument("--allow-heldout", action="store_true", help="required for the held-out file")
+    e.add_argument("--shifts", type=int, nargs="+", default=list(DEFAULT_THRESHOLD_SHIFTS),
+                   help="points added to all three thresholds together")
+    e.add_argument("--steps", type=int, nargs="+", default=list(DEFAULT_SINGLE_STEPS),
+                   help="points added to one threshold at a time")
+    e.add_argument("--windows", type=float, nargs="+", default=list(DEFAULT_CASE_WINDOWS),
+                   help="alert-to-case windows in minutes")
+    e.add_argument("--out", default="exports/eval")
+    e.set_defaults(func=cmd_sensitivity)
 
     r = sub.add_parser("report", help="export forensic case reports")
     r.add_argument("--db", default="data/soc.db")

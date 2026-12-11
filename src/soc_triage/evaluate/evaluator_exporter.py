@@ -37,6 +37,7 @@ Command line (run from the repo root):
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import html
 import json
@@ -77,6 +78,24 @@ METRIC_COLUMNS: tuple[str, ...] = (
     "cases_with_malicious", "benign_only_cases", "largest_case", "mean_case_size",
     "flagged_alerts", "triage_consistency", "scenarios_detected", "scenarios_total", "runtime_ms",
 )
+# Columns of the per-alert predictions CSV, in order. ``label`` and ``scenario`` are the ground
+# truth, joined back after triage; the data has no expected priority, only benign / malicious.
+PREDICTION_COLUMNS: tuple[str, ...] = (
+    "method", "profile", "alert_id", "timestamp", "rank", "score", "priority", "flagged", "urgent",
+    "mitre_technique", "label", "scenario", "flagged_correct", "rationale",
+)
+# Columns of the threshold / correlation-window sensitivity CSV, in order.
+SENSITIVITY_COLUMNS: tuple[str, ...] = (
+    "sweep", "method", "profile", "p1_threshold", "p2_threshold", "p3_threshold", "case_window_minutes",
+    "p1", "p2", "p3", "p4", "flagged_alerts",
+    "flagged_precision", "flagged_recall", "flagged_f1", "flagged_macro_f1",
+    "urgent_precision", "urgent_recall", "urgent_f1", "urgent_fp",
+    "top_k_critical_recall", "cases", "alert_to_case_reduction_pct", "malicious_coverage",
+    "benign_only_cases", "scenarios_detected", "scenarios_total",
+)
+DEFAULT_THRESHOLD_SHIFTS: tuple[int, ...] = (-20, -15, -10, -5, 0, 5, 10, 15)
+DEFAULT_SINGLE_STEPS: tuple[int, ...] = (-10, -5, 5, 10)
+DEFAULT_CASE_WINDOWS: tuple[float, ...] = (5, 10, 15, 30, 60)
 
 
 class EvaluationError(ValueError):
@@ -284,8 +303,12 @@ def case_metrics(
 def evaluate_method(
     method: str, profile: str | None, blind: list[dict[str, Any]], labels: Mapping[str, str],
     scenarios: Mapping[str, str], cfg: Mapping[str, Any], db_dir: Path | None = None,
+    predictions: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
-    """All metrics for one method (and profile). Returns (metrics row, per-scenario table)."""
+    """All metrics for one method (and profile). Returns (metrics row, per-scenario table).
+
+    If ``predictions`` is a list, one row per alert (see ``PREDICTION_COLUMNS``) is appended to it.
+    """
     ev = cfg["evaluation"]
     started = time.perf_counter()
     results = run_method(method, blind, cfg, profile)
@@ -314,24 +337,135 @@ def evaluate_method(
         "scenarios_total": len(scen),
         "runtime_ms": runtime_ms,
     }
+    if predictions is not None:
+        predictions.extend(prediction_rows(results, labels, scenarios, cfg, row["method"], row["profile"]))
     return row, scen
 
 
+def prediction_rows(
+    results: list[Mapping[str, Any]], labels: Mapping[str, str], scenarios: Mapping[str, str],
+    cfg: Mapping[str, Any], method_label: str, profile: str,
+) -> list[dict[str, Any]]:
+    """One row per alert, in queue order: the method's verdict next to the ground truth."""
+    ev = cfg["evaluation"]
+    flagged_set, urgent_set = set(ev["flagged_priorities"]), set(ev["urgent_priorities"])
+    out = []
+    for r in sorted(results, key=lambda x: x["rank"]):
+        aid = r["alert_id"]
+        flagged = r["priority"] in flagged_set
+        out.append({
+            "method": method_label,
+            "profile": profile,
+            "alert_id": aid,
+            "timestamp": r.get("timestamp"),
+            "rank": r["rank"],
+            "score": "" if r["score"] is None else r["score"],
+            "priority": r["priority"],
+            "flagged": int(flagged),
+            "urgent": int(r["priority"] in urgent_set),
+            "mitre_technique": r.get("mitre_technique") or "",
+            "label": labels[aid],
+            "scenario": scenarios[aid] if labels[aid] == "malicious" else "",
+            "flagged_correct": int(flagged == (labels[aid] == "malicious")),
+            "rationale": r.get("rationale", ""),
+        })
+    return out
+
+
 def evaluate_heldout(
-    alerts: list[Mapping[str, Any]], cfg: Mapping[str, Any], db_dir: Path | None = None
+    alerts: list[Mapping[str, Any]], cfg: Mapping[str, Any], db_dir: Path | None = None,
+    predictions: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Run every proposed profile plus both baselines. Returns (metric rows, per-scenario rows)."""
+    """Run every proposed profile plus both baselines. Returns (metric rows, per-scenario rows).
+
+    Pass a list as ``predictions`` to also collect the per-alert verdicts of every method.
+    """
     blind, labels, scenarios = split_ground_truth(alerts)
     if not any(v == "malicious" for v in labels.values()):
         raise EvaluationError("the evaluation set has no malicious alerts, so recall is undefined")
     plan = [("proposed", p) for p in cfg["evaluation"]["profiles"]] + [("fifo", None), ("raw_severity", None)]
     rows, scen_rows = [], []
     for method, profile in plan:
-        row, scen = evaluate_method(method, profile, blind, labels, scenarios, cfg, db_dir)
+        row, scen = evaluate_method(method, profile, blind, labels, scenarios, cfg, db_dir, predictions)
         rows.append(row)
         for name, s in sorted(scen.items()):
             scen_rows.append({"method": row["method"], "profile": row["profile"], "scenario": name, **s})
     return rows, scen_rows
+
+
+# ---------------------------------------------------------------------------
+# Sensitivity: priority thresholds and the alert-to-case window
+# ---------------------------------------------------------------------------
+def _valid_thresholds(th: Mapping[str, float], max_score: float) -> bool:
+    return max_score >= th["P1"] > th["P2"] > th["P3"] >= 0
+
+
+def _with(cfg: Mapping[str, Any], thresholds: Mapping[str, float] | None = None,
+          window: float | None = None) -> dict[str, Any]:
+    new = copy.deepcopy(dict(cfg))
+    if thresholds is not None:
+        new["triage"]["priority_thresholds"] = dict(thresholds)
+    if window is not None:
+        new["evaluation"]["case_window_minutes"] = window
+    new["evaluation"]["consistency_runs"] = 1   # consistency is reported by the benchmark, not here
+    return new
+
+
+def sensitivity_analysis(
+    alerts: list[Mapping[str, Any]], cfg: Mapping[str, Any], *,
+    shifts: Iterable[int] = DEFAULT_THRESHOLD_SHIFTS,
+    single_steps: Iterable[int] = DEFAULT_SINGLE_STEPS,
+    windows: Iterable[float] = DEFAULT_CASE_WINDOWS,
+    db_dir: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Re-run the benchmark while varying one setting at a time. Returns rows of ``SENSITIVITY_COLUMNS``.
+
+    sweep = ``threshold_shift``   P1/P2/P3 all moved by the same amount (proposed profiles only;
+                                  the baselines do not use the thresholds).
+    sweep = ``threshold_single``  one of P1, P2, P3 moved, the other two kept (proposed only).
+    sweep = ``case_window``       the alert-to-case window, thresholds as configured (every method).
+
+    Combinations that break max_score >= P1 > P2 > P3 >= 0 are skipped. The explainable floors
+    (IOC -> P2, T1486 -> P1, T1041 -> P2) still apply, so some alerts do not move with the thresholds.
+    This is an analysis of the frozen engine, not a tuning step: never pick thresholds from held-out rows.
+    """
+    blind, labels, scenarios = split_ground_truth(alerts)
+    if not any(v == "malicious" for v in labels.values()):
+        raise EvaluationError("the evaluation set has no malicious alerts, so recall is undefined")
+    base = dict(cfg["triage"]["priority_thresholds"])
+    max_score = cfg["triage"]["max_score"]
+    base_window = cfg["evaluation"]["case_window_minutes"]
+    profiles = list(cfg["evaluation"]["profiles"])
+
+    settings: list[tuple[str, dict[str, float], float]] = []
+    for d in shifts:
+        settings.append(("threshold_shift", {k: v + d for k, v in base.items()}, base_window))
+    for key in ("P1", "P2", "P3"):
+        for d in single_steps:
+            if d:
+                settings.append(("threshold_single", {**base, key: base[key] + d}, base_window))
+    rows: list[dict[str, Any]] = []
+
+    def _add(sweep: str, method: str, profile: str | None, th: dict[str, float], window: float) -> None:
+        row, _ = evaluate_method(method, profile, blind, labels, scenarios, _with(cfg, th, window), db_dir)
+        rows.append({
+            "sweep": sweep, "method": row["method"], "profile": row["profile"],
+            "p1_threshold": th["P1"], "p2_threshold": th["P2"], "p3_threshold": th["P3"],
+            "case_window_minutes": window,
+            **{c: row[c] for c in SENSITIVITY_COLUMNS[7:]},
+        })
+
+    for sweep, th, window in settings:
+        if not _valid_thresholds(th, max_score):
+            continue
+        for p in profiles:
+            _add(sweep, "proposed", p, th, window)
+    for window in windows:
+        if window <= 0:
+            raise EvaluationError(f"case window must be positive (got {window})")
+        for method, profile in [("proposed", p) for p in profiles] + [("fifo", None), ("raw_severity", None)]:
+            _add("case_window", method, profile, base, window)
+    return rows
 
 
 # ---------------------------------------------------------------------------
