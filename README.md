@@ -18,7 +18,25 @@ cd soc-alert-triage-case-manager
 ./setup.sh          # Windows: run it from Git Bash
 ```
 
-`setup.sh` creates `.venv`, installs the pinned packages, creates `data/soc.db`, loads the sample synthetic alerts (`data/synthetic/synthetic_alerts.csv`, run id `sample`) and runs the tests. `./setup.sh --run` does the same and then starts the Streamlit dashboard. Re-running it is safe: the venv, database and sample run are reused.
+`setup.sh` creates `.venv`, installs the pinned packages, creates `data/soc.db`, loads the sample synthetic alerts (`data/synthetic/synthetic_alerts.csv`, run id `sample`) and runs the tests. `./setup.sh --run` does the same and then starts the Streamlit dashboard at <http://localhost:8501>. Re-running it is safe: the venv, database and sample run are reused. A first run takes about 2 minutes, mostly `pip install`.
+
+### Dashboard
+
+```bash
+./setup.sh --run                                   # or, with the venv active:
+streamlit run src/soc_triage/ui/app.py             # always from the repo root
+```
+
+Open <http://localhost:8501>. The tabs are Alert Queue (scored alerts and why each was scored), Incident Cases, Case Editor (status and notes), and Quarantine & Benchmarks. `.streamlit/config.toml` keeps the dashboard offline: it listens on `localhost` only, sends no usage statistics, and skips Streamlit's external-IP lookup. Run it from the repo root so that file is used.
+
+### Troubleshooting
+
+| Problem | Fix |
+| --- | --- |
+| `./setup.sh: bad interpreter` or `$'\r': command not found` | The file got Windows line endings. Run `git checkout -- setup.sh`; `.gitattributes` keeps it LF. |
+| `Python 3.11+ not found` on Windows | `python3` can be a Microsoft Store shortcut. Install Python from python.org, or run `PYTHON=/c/path/to/python.exe ./setup.sh`. |
+| `Port 8501 is already in use` | Stop the other Streamlit window, or run `streamlit run src/soc_triage/ui/app.py --server.port 8502`. |
+| Start again from an empty database | `python -m soc_triage.db.init_db --reset`, then `./setup.sh` reloads the sample data. |
 
 ### Step by step
 
