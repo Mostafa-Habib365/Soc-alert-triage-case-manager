@@ -8,6 +8,10 @@ sources (`auth`, `edr`, `firewall`, `proxy`, `dns`) plus planted attack
 scenarios aligned with team rules R001-R007, and an optional fault-injected
 file exercising quarantine reason codes.
 
+The planted attacks (users, hosts, IPs, times, counts) are drawn from the seed, so
+two seeds give independent attacks. Seed 42 (REFERENCE_SEED) keeps the original
+hand-written attacks that the sample files and Phase 1 tests describe.
+
 Safety compliance (CONTRIBUTING.md §6):
 - IPs strictly from RFC 5737 documentation blocks:
   192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24
@@ -68,6 +72,80 @@ def _blank_row(**kwargs: Any) -> dict[str, Any]:
     return base
 
 
+# The seed the sample data, demo and Phase 1 tests were built on. It keeps its original,
+# hand-written attacks so those stay valid; every other seed draws new ones.
+REFERENCE_SEED = 42
+ADMIN_USERS: tuple[str, ...] = ("admin", "root", "administrator")  # config detection.off_hours_admin
+WORKSTATIONS: tuple[str, ...] = tuple(h for h in HOSTS if h.startswith("ws-"))
+SERVERS: tuple[str, ...] = tuple(h for h in HOSTS if h.startswith("srv-"))
+RARE_PROCESSES: tuple[str, ...] = ("stage2_Dropper_sim.bin", "loader_sim.exe", "beacon_sim.bin", "implant_test.bin")
+FAR_COUNTRIES: tuple[str, ...] = ("US", "BR", "JP", "AU")
+
+_REFERENCE_ATTACKS: dict[str, dict[str, Any]] = {
+    "brute_force": {"user": "alice", "host": "ws-01", "src_ip": "203.0.113.45", "count": 7, "gap_s": 20, "at_min": 130},
+    "off_hours": {"user": "admin", "host": "srv-db-01", "src_ip": "198.51.100.200", "at_min": 915},
+    "ioc": {"user": "bob", "host": "ws-02", "process": "stage2_Dropper_sim.bin", "at_min": 210},
+    "travel": {
+        "user": "omar", "host": "srv-web-01", "home_ip": "192.0.2.88", "far_ip": "203.0.113.88",
+        "far_country": "US", "at_min": 240, "gap_min": 12,
+    },
+    "scan": {
+        "src_ip": "203.0.113.77", "host": "srv-web-01", "dst_ip": "198.51.100.50",
+        "ports": 24, "first_port": 1000, "gap_s": 4, "at_min": 300,
+    },
+    "exfil": {
+        "user": "charlie", "host": "ws-03", "src_ip": "192.0.2.33", "dst_ip": "203.0.113.250",
+        "bytes_out": 18_500_000, "at_min": 375,
+    },
+}
+
+
+def _attack_plan(seed: int) -> dict[str, dict[str, Any]]:
+    """Who, where and when for each planted attack.
+
+    Drawn from its own random stream, so the benign background for a seed is unchanged.
+    Values stay inside the detection thresholds in config.yaml, so each attack still fires
+    its rule: >= 6 failed logins within 4 min, admin login 21:00-05:59 UTC, >= 20 ports
+    within 2 min, and a transfer of megabytes against a baseline of a few kilobytes.
+    """
+    if seed == REFERENCE_SEED:
+        return {name: dict(values) for name, values in _REFERENCE_ATTACKS.items()}
+    rng = random.Random(f"attacks-{seed}")
+    ext = [f"203.0.113.{octet}" for octet in rng.sample(range(100, 250), 4)]  # attacker / outside IPs
+
+    def daytime() -> int:
+        return rng.randint(30, 600)  # minutes after 08:00 -> 08:30-18:00 UTC
+
+    return {
+        "brute_force": {
+            "user": rng.choice(USERS), "host": rng.choice(WORKSTATIONS), "src_ip": ext[0],
+            "count": rng.randint(6, 9), "gap_s": rng.randint(10, 25), "at_min": daytime(),
+        },
+        "off_hours": {
+            "user": rng.choice(ADMIN_USERS), "host": rng.choice(SERVERS),
+            "src_ip": f"198.51.100.{rng.randint(100, 250)}", "at_min": rng.randint(13 * 60, 22 * 60 - 1),
+        },
+        "ioc": {
+            "user": rng.choice(USERS), "host": rng.choice(WORKSTATIONS),
+            "process": rng.choice(RARE_PROCESSES), "at_min": daytime(),
+        },
+        "travel": {
+            "user": rng.choice(USERS), "host": rng.choice(SERVERS), "home_ip": f"192.0.2.{rng.randint(100, 199)}",
+            "far_ip": ext[1], "far_country": rng.choice(FAR_COUNTRIES), "at_min": daytime(),
+            "gap_min": rng.randint(5, 50),
+        },
+        "scan": {
+            "src_ip": ext[2], "host": rng.choice(SERVERS), "dst_ip": f"198.51.100.{rng.randint(100, 199)}",
+            "ports": rng.randint(20, 28), "first_port": rng.randint(1000, 9000), "gap_s": rng.randint(2, 4),
+            "at_min": daytime(),
+        },
+        "exfil": {
+            "user": rng.choice(USERS), "host": rng.choice(WORKSTATIONS), "src_ip": f"192.0.2.{rng.randint(100, 199)}",
+            "dst_ip": ext[3], "bytes_out": rng.randint(12_000_000, 40_000_000), "at_min": daytime(),
+        },
+    }
+
+
 def generate_synthetic_alerts(
     *,
     seed: int = 42,
@@ -76,6 +154,7 @@ def generate_synthetic_alerts(
 ) -> list[dict[str, Any]]:
     """Build a deterministic list of synthetic alert dicts sorted by timestamp."""
     rng = random.Random(seed)
+    plan = _attack_plan(seed)
     base_day = datetime(2026, 11, 24, 8, 0, 0, tzinfo=UTC)
     events: list[tuple[datetime, dict[str, Any]]] = []
     counter = 1
@@ -102,16 +181,18 @@ def generate_synthetic_alerts(
                 scenario="benign_baseline",
             )
 
-    # 2. Ensure ws-03 has >= 15 steady proxy baseline transfers so zscore rule R007 has a clean baseline
+    # 2. Ensure the exfiltration host has >= 15 steady proxy baseline transfers so zscore rule R007
+    #    has a clean baseline (ws-03 / charlie for the reference seed)
+    exfil = plan["exfil"]
     for i in range(16):
         ts = base_day + timedelta(minutes=20 + i * 12)
         add_event(
             ts,
             source="proxy",
             event_type="http_request",
-            user="charlie",
-            host="ws-03",
-            src_ip="192.0.2.33",
+            user=exfil["user"],
+            host=exfil["host"],
+            src_ip=exfil["src_ip"],
             dst_ip=f"198.51.100.{10 + (i % 5)}",
             dst_port=443,
             bytes_out=rng.randint(4200, 5800),
@@ -197,101 +278,103 @@ def generate_synthetic_alerts(
             )
 
     if include_attacks:
-        # Scenario R001: Brute force (7 failed logins in 3 minutes for alice from 203.0.113.45)
-        bf_start = base_day + timedelta(hours=2, minutes=10)
-        for i in range(7):
+        # Scenario R001: Brute force (6-9 failed logins seconds apart; alice from 203.0.113.45 for the reference seed)
+        bf = plan["brute_force"]
+        bf_start = base_day + timedelta(minutes=bf["at_min"])
+        for i in range(bf["count"]):
             add_event(
-                bf_start + timedelta(seconds=20 * i),
+                bf_start + timedelta(seconds=bf["gap_s"] * i),
                 source="auth",
                 event_type="login_failed",
-                user="alice",
-                host="ws-01",
-                src_ip="203.0.113.45",
+                user=bf["user"],
+                host=bf["host"],
+                src_ip=bf["src_ip"],
                 geo_country="EG",
                 label="malicious",
                 scenario="R001_brute_force",
             )
 
-        # Scenario R002: Off-hours admin login (23:15 UTC by 'admin')
-        off_hours_ts = datetime(2026, 11, 24, 23, 15, 0, tzinfo=UTC)
+        # Scenario R002: Off-hours admin login (21:00-05:59 UTC; 'admin' at 23:15 for the reference seed)
+        oh = plan["off_hours"]
         add_event(
-            off_hours_ts,
+            base_day + timedelta(minutes=oh["at_min"]),
             source="auth",
             event_type="login_success",
-            user="admin",
-            host="srv-db-01",
-            src_ip="198.51.100.200",
+            user=oh["user"],
+            host=oh["host"],
+            src_ip=oh["src_ip"],
             geo_country="EG",
             label="malicious",
             scenario="R002_off_hours_admin",
         )
 
-        # Scenario R003 + R004: Known-bad fake IOC hash & unique rare process on ws-02
-        mal_exec_ts = base_day + timedelta(hours=3, minutes=30)
+        # Scenario R003 + R004: Known-bad fake IOC hash & unique rare process on one workstation
+        ioc = plan["ioc"]
         add_event(
-            mal_exec_ts,
+            base_day + timedelta(minutes=ioc["at_min"]),
             source="edr",
             event_type="process_start",
-            user="bob",
-            host="ws-02",
-            process="stage2_Dropper_sim.bin",
+            user=ioc["user"],
+            host=ioc["host"],
+            process=ioc["process"],
             file_hash=FAKE_IOC_SHA256,
             label="malicious",
             scenario="R003_R004_ioc_and_rare_proc",
         )
 
-        # Scenario R005: Impossible travel (omar logs in from EG at 12:00 and US at 12:12 UTC)
-        travel_ts = base_day + timedelta(hours=4)
+        # Scenario R005: Impossible travel (login from EG, then a far country 5-50 minutes later)
+        tr = plan["travel"]
+        travel_ts = base_day + timedelta(minutes=tr["at_min"])
         add_event(
             travel_ts,
             source="auth",
             event_type="login_success",
-            user="omar",
-            host="srv-web-01",
-            src_ip="192.0.2.88",
+            user=tr["user"],
+            host=tr["host"],
+            src_ip=tr["home_ip"],
             geo_country="EG",
             label="malicious",
             scenario="R005_impossible_travel",
         )
         add_event(
-            travel_ts + timedelta(minutes=12),
+            travel_ts + timedelta(minutes=tr["gap_min"]),
             source="auth",
             event_type="login_success",
-            user="omar",
-            host="srv-web-01",
-            src_ip="203.0.113.88",
-            geo_country="US",
+            user=tr["user"],
+            host=tr["host"],
+            src_ip=tr["far_ip"],
+            geo_country=tr["far_country"],
             label="malicious",
             scenario="R005_impossible_travel",
         )
 
-        # Scenario R006: Port scan (24 distinct ports from 203.0.113.77 within 2 minutes)
-        scan_ts = base_day + timedelta(hours=5)
-        for p_offset in range(24):
+        # Scenario R006: Port scan (20-28 distinct ports from one outside IP within 2 minutes)
+        sc = plan["scan"]
+        scan_ts = base_day + timedelta(minutes=sc["at_min"])
+        for p_offset in range(sc["ports"]):
             add_event(
-                scan_ts + timedelta(seconds=4 * p_offset),
+                scan_ts + timedelta(seconds=sc["gap_s"] * p_offset),
                 source="firewall",
                 event_type="connection",
-                host="srv-web-01",
-                src_ip="203.0.113.77",
-                dst_ip="198.51.100.50",
-                dst_port=1000 + p_offset,
+                host=sc["host"],
+                src_ip=sc["src_ip"],
+                dst_ip=sc["dst_ip"],
+                dst_port=sc["first_port"] + p_offset,
                 label="malicious",
                 scenario="R006_port_scan",
             )
 
-        # Scenario R007: Exfiltration spike on ws-03 (z >> 3.0 against its 16 baseline events)
-        exfil_ts = base_day + timedelta(hours=6, minutes=15)
+        # Scenario R007: Exfiltration spike (z >> 3.0 against the host's 16 baseline events)
         add_event(
-            exfil_ts,
+            base_day + timedelta(minutes=exfil["at_min"]),
             source="proxy",
             event_type="http_request",
-            user="charlie",
-            host="ws-03",
-            src_ip="192.0.2.33",
-            dst_ip="203.0.113.250",
+            user=exfil["user"],
+            host=exfil["host"],
+            src_ip=exfil["src_ip"],
+            dst_ip=exfil["dst_ip"],
             dst_port=443,
-            bytes_out=18_500_000,
+            bytes_out=exfil["bytes_out"],
             label="malicious",
             scenario="R007_exfiltration",
         )

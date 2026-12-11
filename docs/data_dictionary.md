@@ -62,7 +62,7 @@ Every rejected input row is written to `quarantine` with `source_file`, 1-based 
 
 ## 4. Planted Synthetic Scenarios (`soc_triage.ingest.generator`)
 
-Running `python -m soc_triage.ingest.generator` produces `data/synthetic/synthetic_alerts.csv`, `synthetic_alerts.json`, and `synthetic_mixed_faults.csv` covering:
+Running `python -m soc_triage.ingest.generator` produces `data/synthetic/synthetic_alerts.csv`, `synthetic_alerts.json`, and `synthetic_mixed_faults.csv` covering the scenarios below. The table shows the default `project.seed` (42). Any other seed plants the same seven scenarios with different users, hosts, IPs, times and counts, each still above its rule threshold, so datasets built from different seeds do not share attacks.
 
 | Scenario Tag | Target Rule | Planted Telemetry Pattern |
 | --- | --- | --- |
