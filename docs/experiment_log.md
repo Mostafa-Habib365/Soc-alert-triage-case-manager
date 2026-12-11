@@ -13,8 +13,16 @@ python -m soc_triage.evaluate benchmark <held-out file> --allow-heldout --log do
 ```
 
 Each run also writes `exports/eval/<run_id>/` with `heldout_metrics.csv`, `heldout_per_scenario.csv`,
+`heldout_predictions.csv` (one row per alert and method: rank, score, priority, label, scenario, rationale),
 `run_manifest.json` (dataset and config SHA-256, git commit, Python and package versions) and the log entry.
 `exports/` is not committed, so copy the CSVs of any run the paper cites into `docs/results/`.
+
+Threshold and alert-to-case window sensitivity (writes `exports/eval/sensitivity-<time>/threshold_sensitivity.csv`
+and its manifest):
+
+```bash
+python -m soc_triage.evaluate sensitivity <held-out file> --allow-heldout
+```
 
 ## Datasets
 
@@ -37,6 +45,8 @@ Each run also writes `exports/eval/<run_id>/` with `heldout_metrics.csv`, `heldo
 | 10 Dec | Triage Consistency = share of alerts with the same priority and score over 5 shuffled re-runs | Checks that the queue does not depend on input order. |
 | 10 Dec | Ground truth (`label`, `scenario`, `raw`) is removed before any method runs and before the case database is built | `correlation._infer_alert_signal` falls back to `label`/`scenario`; giving it blind alerts prevents leakage. |
 | 10 Dec | Profiles were frozen before this run (`triage` section unchanged since commit `7f68971` on Mostafa-Phase-2) | No tuning on the held-out set. |
+| 11 Dec | Predictions CSV lists every alert for every method, with `label` and `scenario` joined back after triage | Lets the paper draw the priority-by-label confusion figure and check any single verdict. There is still no expected priority per alert, only benign / malicious. |
+| 11 Dec | Sensitivity varies one setting at a time from the frozen config: all three thresholds together (−20 to +15), each threshold alone (±5, ±10), and the case window (5–60 min) | Shows how fragile the 80/60/40 choice is. The explainable floors (IOC → P2, T1486 → P1, T1041 → P2) stay on. **Analysis only: thresholds are not re-chosen from held-out rows.** |
 
 ## Runs
 
@@ -97,3 +107,60 @@ Command: `python -m soc_triage.evaluate sweep --seeds 2026 2027 2028 2029 2030` 
 from another seed tests false positives on new benign traffic, but not detection of new attacks. Before the final
 run, the held-out set needs varied attacks (different hosts, users, timings, scan sizes, a low-and-slow probe).
 To raise with Ziad (dataset) and Mostafa (tuning).
+
+### eval-20261211T194657Z (predictions export)
+
+Same dataset (SHA-256 `f4d9532d…`), same config (SHA-256 `f6b574a0…`), code git `474076a`. Re-run of the Phase 2
+benchmark only to export the per-alert predictions; `heldout_metrics.csv` and `heldout_per_scenario.csv` are
+identical to eval-20261210T193449Z (checked column by column, except `runtime_ms`), so the table above stands.
+
+Outputs: [`docs/results/heldout_predictions_2026-12-11.csv`](results/heldout_predictions_2026-12-11.csv)
+(3,000 rows = 600 alerts × 5 methods) and
+[`run_manifest_predictions_2026-12-11.json`](results/run_manifest_predictions_2026-12-11.json).
+
+### sensitivity-20261211T194658Z (thresholds and case window)
+
+Same dataset, config and code as the run above. Command:
+`python -m soc_triage.evaluate sensitivity exports/heldout/heldout_test_alerts.json --allow-heldout`
+(defaults: shifts −20 −15 −10 −5 0 5 10 15; single steps −10 −5 5 10; windows 5 10 15 30 60 min). 85 rows.
+
+Outputs: [`docs/results/threshold_sensitivity_2026-12-11.csv`](results/threshold_sensitivity_2026-12-11.csv) and
+[`run_manifest_sensitivity_2026-12-11.json`](results/run_manifest_sensitivity_2026-12-11.json).
+The zero-shift and 15-minute rows equal the benchmark rows above.
+
+All three thresholds shifted together, Proposed balanced:
+
+| P1 / P2 / P3 | P1 / P2 / P3 / P4 | Flagged alerts | Flagged F1 | Urgent recall | Urgent FP | Cases | Reduction % | Coverage |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 60 / 40 / 20 | 29 / 14 / 165 / 392 | 208 | 0.279 | 0.917 | 10 | 62 | 89.7 | 0.944 |
+| 65 / 45 / 25 | 8 / 24 / 85 / 483 | 117 | 0.444 | 0.833 | 2 | 42 | 93.0 | 0.944 |
+| 70 / 50 / 30 | 7 / 23 / 49 / 521 | 79 | 0.574 | 0.806 | 1 | 26 | 95.7 | 0.917 |
+| 75 / 55 / 35 | 1 / 29 / 49 / 521 | 79 | 0.574 | 0.806 | 1 | 26 | 95.7 | 0.917 |
+| **80 / 60 / 40** | 0 / 29 / 14 / 557 | 43 | 0.835 | 0.778 | 1 | 14 | 97.7 | 0.917 |
+| 85 / 65 / 45 | 0 / 8 / 24 / 568 | 32 | 0.882 | 0.194 | 1 | 8 | 98.7 | 0.833 |
+| 90 / 70 / 50 | 0 / 8 / 22 / 570 | 30 | 0.879 | 0.194 | 1 | 6 | 99.0 | 0.806 |
+| 95 / 75 / 55 | 0 / 2 / 28 / 570 | 30 | 0.879 | 0.056 | 0 | 6 | 99.0 | 0.806 |
+
+Alert-to-case window, thresholds 80 / 60 / 40 (cases / reduction %):
+
+| Method | Profile | 5 min | 10 min | 15 min | 30 min | 60 min |
+| --- | --- | --- | --- | --- | --- | --- |
+| Proposed | balanced | 16 / 97.3 | 14 / 97.7 | 14 / 97.7 | 14 / 97.7 | 11 / 98.2 |
+| Proposed | high_sensitivity | 62 / 89.7 | 55 / 90.8 | 42 / 93.0 | 26 / 95.7 | 16 / 97.3 |
+| Proposed | low_noise | 12 / 98.0 | 11 / 98.2 | 11 / 98.2 | 11 / 98.2 | 9 / 98.5 |
+| Baseline A (FIFO) | - | 239 / 60.2 | 99 / 83.5 | 30 / 95.0 | 3 / 99.5 | 2 / 99.7 |
+| Baseline B (raw severity) | - | 4 / 99.3 | 4 / 99.3 | 4 / 99.3 | 4 / 99.3 | 4 / 99.3 |
+
+Observations (not yet agreed by the team):
+
+1. The P2 threshold is the fragile one. Moving P2 alone from 60 to 65 drops balanced urgent recall from 0.778 to
+   0.194: 20 of the 28 urgent attacks are port-scan probes (plus one impossible-travel login) scored between 60 and
+   65. Moving P2 down to 50 or 55 lifts urgent recall only to 0.806.
+2. The P3 threshold sets the workload. P3 at 35 instead of 40 nearly doubles the flagged alerts for balanced
+   (43 → 79) and drops flagged F1 from 0.835 to 0.574; P3 at 45 cuts cases from 14 to 8 but coverage falls to 0.833.
+3. P1 alone (70–90) changes only the P1/P2 split, not any tier metric, for balanced and low_noise: the floors and
+   the P2 threshold decide which attacks are urgent. Top-20 critical recall stays 0.950 in every row.
+4. Balanced's case count barely moves with the window (11–16), but FIFO's ranges from 239 to 2 cases, so FIFO's
+   "reduction" is an artefact of the window chaining everything together, not a real saving.
+5. Same caveat as the seed sweep: the generator plants the same 36 attacks, so these curves describe this attack
+   set; re-run on Ziad's held-out file before the paper cites them.
