@@ -40,6 +40,7 @@ flowchart LR
 | Database + config + pipeline | `src/soc_triage/db/`, `config.py` | Farah | `config/config.yaml` | schema, `runs` |
 | Ingestion | `src/soc_triage/ingest/` | Adham | input files | `alerts`, `quarantine` |
 | Detection | `src/soc_triage/detect/` | Zeyad | `alerts`, `rules/` | `rules`, `detections`, `cases`, `case_alerts` |
+| Triage | `src/soc_triage/triage/` | Mostafa | alerts (dicts or `alerts` table), `config.yaml -> triage` | nothing (returns scored queues) |
 | Case management | `src/soc_triage/cases/` | Mostafa | all tables | `cases`, `notes`, `evidence`, `audit_log`, exports |
 | Interface | `src/soc_triage/cli/`, `src/soc_triage/app/` | Ahmed | through the other modules only | nothing directly |
 
@@ -65,6 +66,13 @@ ingest_file(conn, path, cfg, run_id) -> IngestResult     # .accepted: int, .quar
 load_rules(conn, rules_dir) -> list[Rule]
 run_rules(conn, cfg, run_id) -> int                      # number of detections written
 correlate(conn, cfg, run_id) -> list[int]                # ids of cases created or updated
+
+# triage — Mostafa (docs/triage_engine.md)
+score_alert(alert, profile="balanced", context=None, cfg=None) -> dict   # alert_id, score, priority, rationale, ...
+score_alerts(alerts, profile="balanced", cfg=None) -> list[dict]          # ranked queue, bursts counted
+baseline_fifo(alerts, cfg=None) -> list[dict]                             # Baseline A
+baseline_raw_severity(alert, cfg=None) -> dict                            # Baseline B
+run_method(method, alerts, cfg=None, profile=None) -> list[dict]          # "proposed" | "fifo" | "raw_severity"
 
 # cases — Mostafa
 create_case(conn, title, severity, actor) -> int

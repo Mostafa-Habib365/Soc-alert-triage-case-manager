@@ -1,0 +1,94 @@
+{
+  "run_id": "eval-20261211T194657Z",
+  "started_utc": "2026-12-11T19:46:57Z",
+  "finished_utc": "2026-12-11T19:46:58Z",
+  "dataset_file": "exports/heldout/heldout_test_alerts.json",
+  "dataset_sha256": "f4d9532db75c49f909a68a89808731e8793e40b0755638f9ea9a4b52bd766df4",
+  "config_file": "config/config.yaml",
+  "config_sha256": "f6b574a004668af9d3c30de6d9752487b4430821d78820a1e89e4d1fae2bcc8a",
+  "git_commit": "474076a0e831e3b4c0c85b9f70e3bac2f21b1349",
+  "python": "3.13.18",
+  "platform": "Linux-6.18.44-fc-v1523-x86_64-with-glibc2.39",
+  "packages": {
+    "PyYAML": "6.0.3",
+    "pytest": "9.1.1",
+    "soc-triage": "0.1.0"
+  },
+  "seed": 42,
+  "alerts_evaluated": 600,
+  "rows_rejected": {},
+  "parameters": {
+    "top_k": 20,
+    "flagged_priorities": [
+      "P1",
+      "P2",
+      "P3"
+    ],
+    "urgent_priorities": [
+      "P1",
+      "P2"
+    ],
+    "profiles": [
+      "balanced",
+      "high_sensitivity",
+      "low_noise"
+    ],
+    "consistency_runs": 5,
+    "case_window_minutes": 15,
+    "heldout_standin_seed": 2026,
+    "heldout_size": 600
+  },
+  "profiles": {
+    "balanced": {
+      "description": "default: no benign alert at P1-P2, best mix of urgent and flagged F1",
+      "budgets": {
+        "severity": 15,
+        "asset_criticality": 10,
+        "ioc": 30,
+        "burst": 30,
+        "mitre": 50
+      },
+      "burst": {
+        "window_minutes": 15,
+        "saturation_count": 3
+      },
+      "mitre": {
+        "port_scan_min_ports": 5
+      }
+    },
+    "high_sensitivity": {
+      "description": "catch the most attacks early; accepts a few benign alerts at P1-P2",
+      "budgets": {
+        "severity": 30,
+        "asset_criticality": 20,
+        "ioc": 30,
+        "burst": 40,
+        "mitre": 50
+      },
+      "burst": {
+        "window_minutes": 15,
+        "saturation_count": 3
+      },
+      "mitre": {
+        "port_scan_min_ports": 10
+      }
+    },
+    "low_noise": {
+      "description": "no benign alert above P4; flags what it can without noise",
+      "budgets": {
+        "severity": 15,
+        "asset_criticality": 10,
+        "ioc": 30,
+        "burst": 30,
+        "mitre": 30
+      },
+      "burst": {
+        "window_minutes": 15,
+        "saturation_count": 3
+      },
+      "mitre": {
+        "port_scan_min_ports": 10
+      }
+    }
+  }
+}

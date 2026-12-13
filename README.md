@@ -86,8 +86,10 @@ src/soc_triage/
     db/init_db.py         create/reset the database                Farah
     ingest/               generator, parsing, validation           Adham
     detect/               rules, scoring, correlation              Zeyad
+    triage/               composite score -> P1..P4 + 2 baselines  Mostafa
     cases/                lifecycle, audit, evidence, search       Mostafa
     cli/  app/            Typer CLI, Streamlit dashboard           Ahmed
+    evaluate/             held-out benchmark + case reports         Farah
 rules/                    YAML detection rules
 tests/                    pytest suite
 docs/architecture.md      design, data flow, module interfaces
@@ -97,6 +99,9 @@ docs/meetings/            sync notes
 ## Documentation
 
 - [Architecture and module interfaces](docs/architecture.md)
+- [Triage engine: scoring formula, baselines, profiles, tuning, FP/FN cases](docs/triage_engine.md)
+- [Evaluation and case reports: metrics, commands, outputs](docs/evaluation.md)
+- [Experiment log: datasets, decisions and every benchmark run](docs/experiment_log.md)
 - [How we work: branches, commits, reviews, safety rules](CONTRIBUTING.md)
 
 ## Safety and ethics
