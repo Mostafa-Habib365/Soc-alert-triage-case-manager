@@ -164,3 +164,86 @@ Observations (not yet agreed by the team):
    "reduction" is an artefact of the window chaining everything together, not a real saving.
 5. Same caveat as the seed sweep: the generator plants the same 36 attacks, so these curves describe this attack
    set; re-run on Ziad's held-out file before the paper cites them.
+
+### eval-20261214T131332Z
+
+- Started / finished (UTC): 2026-12-14T13:13:32Z / 2026-12-14T13:13:33Z
+- Dataset: `data/synthetic/heldout_test_alerts.json`, SHA-256 `862f6129758a84a86825abeb6e6033092a587b8f598b7a8fe4a6837e16bd2d86`
+- Config: `config/config.yaml`, SHA-256 `f6b574a004668af9d3c30de6d9752487b4430821d78820a1e89e4d1fae2bcc8a`
+- Code: git `d9c657ce3fc894401a3cf9e5404098ff9555309b`; Python 3.13.18; Linux-6.18.44-fc-v1607-x86_64-with-glibc2.39
+- Seed 42; alerts evaluated 600; rejected 0
+- Parameters: {"top_k": 20, "flagged_priorities": ["P1", "P2", "P3"], "urgent_priorities": ["P1", "P2"], "profiles": ["balanced", "high_sensitivity", "low_noise"], "consistency_runs": 5, "case_window_minutes": 15, "heldout_standin_seed": 2026, "heldout_size": 600}
+- Note: Final held-out run on Ziad's real held-out file (PR #13/#14)
+
+| Method | Profile | Flagged P / R / F1 | Macro-F1 | Urgent P / R | Top-20 | Reduction % | Coverage | Consistency |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Proposed | balanced | 0.602 / 0.813 / 0.692 | 0.812 | 0.716 / 0.582 | 0.550 | 94.2 | 0.813 | 1.000 |
+| Proposed | high_sensitivity | 0.562 / 0.890 / 0.689 | 0.807 | 0.636 / 0.747 | 0.700 | 92.5 | 0.890 | 1.000 |
+| Proposed | low_noise | 0.644 / 0.714 / 0.677 | 0.808 | 0.721 / 0.341 | 0.700 | 95.0 | 0.714 | 1.000 |
+| Baseline A (FIFO) | - | 0.152 / 1.000 / 0.263 | 0.132 | 0.000 / 0.000 | 0.400 | 34.7 | 1.000 | 1.000 |
+| Baseline B (raw severity) | - | 0.404 / 0.736 / 0.521 | 0.695 | 0.842 / 0.176 | 0.800 | 82.5 | 0.736 | 1.000 |
+
+**This is the final held-out run and supersedes the stand-in numbers (eval-20261210T193449Z) for the report,
+figures and paper.** The stand-in had 36 copies of the same six planted attacks (seed 2026); Ziad's held-out file
+has 91 attacks across 10 scenarios, including three the dev set never showed the engine (brute_force_success,
+rare_tool, slow_port_probe). Code is unchanged since the stand-in run, so the difference is the data.
+
+Outputs: [`heldout_metrics_2026-12-14.csv`](results/heldout_metrics_2026-12-14.csv),
+[`heldout_per_scenario_2026-12-14.csv`](results/heldout_per_scenario_2026-12-14.csv),
+[`heldout_predictions_2026-12-14.csv`](results/heldout_predictions_2026-12-14.csv) (3,000 rows),
+[`run_manifest_2026-12-14.json`](results/run_manifest_2026-12-14.json).
+
+Headline change, Proposed balanced (stand-in → real held-out):
+
+| Metric | Stand-in (36/600) | Real held-out (91/600) |
+| --- | --- | --- |
+| Flagged P / R / F1 | 0.767 / 0.917 / 0.835 | 0.602 / 0.813 / 0.692 |
+| Flagged Macro-F1 | 0.912 | 0.812 |
+| Urgent P / R | 0.966 / 0.778 | 0.716 / 0.582 |
+| Top-20 critical recall | 0.950 | 0.550 |
+| Alert-to-case reduction % | 97.7 | 94.2 |
+| Malicious coverage | 0.917 | 0.813 |
+| Scenarios detected | 6 / 6 | 7 / 10 |
+| Cases (benign-only) | 14 (8) | 35 (15) |
+
+Observations:
+
+1. The proposed engine still beats both baselines on flagged F1 and Macro-F1 (0.812 vs 0.695 raw severity and
+   0.132 FIFO), and cuts the queue to 123 flagged alerts vs 166 for raw severity.
+2. It does **not** beat raw severity on Top-20 critical recall (0.550 vs 0.800) or urgent precision
+   (0.716 vs 0.842). Raw severity puts exfiltration and IOC execution at the top; the proposed engine places many
+   brute-force/spray alerts at P2 ahead of them. This must be reported honestly, not hidden.
+3. Missed scenarios (balanced): slow_port_probe 0/8, rare_tool 0/2, brute_force_success 0/2, all scored P4.
+   impossible_travel 3/6. These are the generalisation gap: none was in the dev set the rules were tuned on.
+4. high_sensitivity is now the best profile overall (Macro-F1 0.807, Top-20 0.700, urgent recall 0.747,
+   8/10 scenarios), at the cost of 144 flagged alerts and 24 benign-only cases.
+
+### sensitivity-20261214T131333Z (thresholds and case window, real held-out)
+
+Same dataset, config and code as above, default grid, 85 rows.
+Outputs: [`threshold_sensitivity_2026-12-14.csv`](results/threshold_sensitivity_2026-12-14.csv),
+[`run_manifest_sensitivity_2026-12-14.json`](results/run_manifest_sensitivity_2026-12-14.json).
+
+All three thresholds shifted together, Proposed balanced:
+
+| P1 / P2 / P3 | P1 / P2 / P3 / P4 | Flagged | Flagged F1 | Urgent recall | Urgent FP | Cases | Reduction % | Coverage |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 60 / 40 / 20 | 70 / 53 / 30 / 447 | 153 | 0.672 | 0.813 | 49 | 52 | 91.3 | 0.901 |
+| 65 / 45 / 25 | 49 / 63 / 32 / 456 | 144 | 0.689 | 0.747 | 44 | 45 | 92.5 | 0.890 |
+| 70 / 50 / 30 | 39 / 68 / 27 / 466 | 134 | 0.711 | 0.714 | 42 | 37 | 93.8 | 0.879 |
+| 75 / 55 / 35 | 9 / 93 / 32 / 466 | 134 | 0.711 | 0.703 | 38 | 37 | 93.8 | 0.879 |
+| **80 / 60 / 40** | 4 / 70 / 49 / 477 | 123 | 0.692 | 0.582 | 21 | 35 | 94.2 | 0.813 |
+| 85 / 65 / 45 | 4 / 51 / 57 / 488 | 112 | 0.670 | 0.418 | 17 | 35 | 94.2 | 0.747 |
+| 90 / 70 / 50 | 3 / 43 / 61 / 493 | 107 | 0.657 | 0.341 | 15 | 32 | 94.7 | 0.714 |
+| 95 / 75 / 55 | 0 / 17 / 85 / 498 | 102 | 0.663 | 0.121 | 6 | 30 | 95.0 | 0.703 |
+
+Observations:
+
+1. The curves are much flatter than on the stand-in: flagged F1 stays 0.66-0.71 across the whole grid, so the
+   stand-in's sharp optimum at 80/60/40 was an artefact of 36 identical attacks.
+2. P2 is still the lever for urgent recall (P2 50 → 0.714, 60 → 0.582, 70 → 0.341), trading against urgent FP
+   (42 → 21 → 15). P3 30-35 gives the best flagged F1 (0.711) and coverage (0.879).
+3. Top-20 critical recall is 0.550 in every row: no threshold moves the top of the ranking, which is set by the
+   scoring weights, not the tier cut-offs.
+4. The case window barely matters for balanced (32-36 cases from 5 to 60 min).
+5. Thresholds were **not** retuned on these results: the held-out set is for reporting only.
