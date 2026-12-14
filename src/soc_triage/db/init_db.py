@@ -26,6 +26,7 @@ EXPECTED_TABLES = (
     "detections",
     "cases",
     "case_alerts",
+    "alert_reviews",
     "notes",
     "evidence",
     "audit_log",

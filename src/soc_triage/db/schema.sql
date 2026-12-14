@@ -127,6 +127,21 @@ CREATE TABLE IF NOT EXISTS case_alerts (
     PRIMARY KEY (case_id, alert_id)
 );
 
+-- Analyst review of one alert (brief section F): True Positive / False Positive / Needs Review,
+-- plus per-alert severity and investigation status. Kept apart from alerts.label, which is the
+-- synthetic ground truth used only for evaluation and is never shown to or set by the analyst.
+-- One row per alert; every change is also written to audit_log (entity_type 'alert').
+CREATE TABLE IF NOT EXISTS alert_reviews (
+    alert_id        INTEGER PRIMARY KEY REFERENCES alerts(id) ON DELETE CASCADE,
+    classification  TEXT NOT NULL DEFAULT 'Needs Review' CHECK (classification IN (
+                        'True Positive', 'False Positive', 'Needs Review')),
+    severity        TEXT CHECK (severity IS NULL OR severity IN ('low', 'medium', 'high', 'critical')),
+    status          TEXT NOT NULL DEFAULT 'Open' CHECK (status IN ('Open', 'Investigating', 'Resolved')),
+    analyst         TEXT NOT NULL CHECK (length(trim(analyst)) > 0),
+    comment         TEXT,
+    updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
 CREATE TABLE IF NOT EXISTS notes (
     id          INTEGER PRIMARY KEY,
     case_id     INTEGER NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
@@ -187,4 +202,5 @@ CREATE INDEX IF NOT EXISTS idx_detections_rule    ON detections(rule_id);
 CREATE INDEX IF NOT EXISTS idx_detections_alert   ON detections(alert_id);
 CREATE INDEX IF NOT EXISTS idx_cases_status       ON cases(status);
 CREATE INDEX IF NOT EXISTS idx_case_alerts_alert  ON case_alerts(alert_id);
+CREATE INDEX IF NOT EXISTS idx_alert_reviews_class ON alert_reviews(classification);
 CREATE INDEX IF NOT EXISTS idx_audit_entity       ON audit_log(entity_type, entity_id);

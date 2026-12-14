@@ -9,8 +9,11 @@ import pandas as pd
 import streamlit as st
 
 from soc_triage.triage.triage_engine import run_method
-from soc_triage.cases import (CaseError, add_note, change_status, correlate_alerts_to_cases,
-                              create_case, get_case_kill_chain, get_case_timeline, list_cases)
+from soc_triage.cases import (ALERT_STATUSES, CLASSIFICATIONS, CaseError, add_note, change_status,
+                              classification_counts, classify_alert, correlate_alerts_to_cases, create_case,
+                              get_case_kill_chain, get_case_timeline, get_review, list_cases, reviews_by_alert_id)
+from soc_triage.evaluate import export_case_report
+from soc_triage.ingest import filter_options, search_alerts
 from soc_triage.config import load_config
 from soc_triage.db.init_db import connect, init_db
 from soc_triage.ingest import generate_synthetic_alerts, ingest_file, write_synthetic_dataset
@@ -52,11 +55,64 @@ with t1:
     else:
         cfg = load_config(str(ROOT / "config" / "config.yaml"))
         res = pd.DataFrame(run_method("proposed", alerts, cfg, "balanced"))
-        view = res[["rank", "alert_id", "timestamp", "score", "priority", "mitre_technique", "rationale"]]
-        pick = st.multiselect("Filter priority", ["P1", "P2", "P3", "P4"])
-        st.dataframe(view[view["priority"].isin(pick)] if pick else view, use_container_width=True)
-        aid = st.selectbox("Inspect alert", view["alert_id"])
-        st.write("Why it was scored:", res[res["alert_id"] == aid].iloc[0]["rationale"])
+        # Analyst verdicts are stored in SQLite (alert_reviews), so they are still here after a restart.
+        reviews = db(reviews_by_alert_id)
+        res["classification"] = res["alert_id"].map(
+            lambda a: reviews[a]["classification"] if a in reviews else "Needs Review")
+        res["status"] = res["alert_id"].map(lambda a: reviews[a]["status"] if a in reviews else "Open")
+        counts = db(classification_counts)
+        c1, c2, c3 = st.columns(3)
+        c1.metric("True Positive", counts["True Positive"])
+        c2.metric("False Positive", counts["False Positive"])
+        c3.metric("Needs Review", counts["Needs Review"])
+
+        # Search and filters: host / user / date use the ingest search backend (ingest/query.py).
+        f1, f2, f3, f4 = st.columns(4)
+        text = f1.text_input("Search (any field)")
+        host = f2.selectbox("Host", [""] + db(filter_options, "host"))
+        user = f3.selectbox("User", [""] + db(filter_options, "user"))
+        dates = f4.date_input("Date range", value=())
+        g1, g2 = st.columns(2)
+        pick = g1.multiselect("Filter priority", ["P1", "P2", "P3", "P4"])
+        pick_cls = g2.multiselect("Filter classification", list(CLASSIFICATIONS))
+        filters = {"host": host, "user": user}
+        if len(dates) == 2:
+            filters["since"] = f"{dates[0].isoformat()}T00:00:00Z"
+            filters["until"] = f"{dates[1].isoformat()}T23:59:59Z"
+        matched = {a["alert_id"] for a in db(search_alerts, text, filters, limit=5000)}
+        view = res[res["alert_id"].isin(matched)]
+        if pick:
+            view = view[view["priority"].isin(pick)]
+        if pick_cls:
+            view = view[view["classification"].isin(pick_cls)]
+        view = view[["rank", "alert_id", "timestamp", "score", "priority", "classification", "status",
+                     "mitre_technique", "rationale"]]
+        st.caption(f"{len(view)} of {len(res)} alerts")
+        st.dataframe(view, use_container_width=True)
+        if not view.empty:
+            aid = st.selectbox("Inspect alert", view["alert_id"])
+            st.write("Why it was scored:", res[res["alert_id"] == aid].iloc[0]["rationale"])
+            st.subheader("Analyst review")
+            saved = db(get_review, aid) or {}
+            with st.form("review_form"):
+                cls = st.radio("Classification", CLASSIFICATIONS, horizontal=True,
+                               index=CLASSIFICATIONS.index(saved.get("classification", "Needs Review")))
+                sevs = ["(keep)", "low", "medium", "high", "critical"]
+                sev = st.selectbox("Severity", sevs, index=sevs.index(saved.get("severity") or "(keep)"))
+                stat = st.selectbox("Investigation status", ALERT_STATUSES,
+                                    index=ALERT_STATUSES.index(saved.get("status", "Open")))
+                analyst = st.text_input("Analyst", saved.get("analyst", "analyst"))
+                comment = st.text_input("Comment", saved.get("comment") or "")
+                if st.form_submit_button("Save review"):
+                    try:
+                        db(classify_alert, aid, cls, analyst=analyst, status=stat, comment=comment,
+                           severity=None if sev == "(keep)" else sev)
+                        st.success(f"Saved: {aid} is {cls}")
+                        st.rerun()
+                    except CaseError as e:
+                        st.error(str(e))
+            if saved:
+                st.caption(f"Last saved {saved['updated_at']} by {saved['analyst']}")
 
 with t2:
     if st.button("Run alert-to-case correlation"):
@@ -75,6 +131,14 @@ with t2:
         st.subheader("Timeline")
         st.dataframe(pd.DataFrame(db(get_case_timeline, cid))[
             ["timestamp", "kind", "stage", "mitre_technique", "summary"]], use_container_width=True)
+        st.subheader("Export case report")
+        fmt = st.radio("Format", ["md", "html"], horizontal=True, key="export_fmt")
+        if st.button("Export case report"):
+            path, digest = db(export_case_report, cid, fmt, out_dir=str(ROOT / "exports" / "reports"),
+                              actor="analyst")
+            st.success(f"Wrote {path.name} (SHA-256 {digest[:12]}…), recorded in the audit log")
+            st.download_button("Download report", path.read_bytes(), file_name=path.name,
+                               mime="text/markdown" if fmt == "md" else "text/html")
 
 with t3:
     title = st.text_input("New case title")

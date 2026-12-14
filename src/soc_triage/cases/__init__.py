@@ -25,6 +25,15 @@ from soc_triage.cases.case_manager import (
     override_severity,
     search,
 )
+from soc_triage.cases.alert_review import (
+    ALERT_STATUSES,
+    CLASSIFICATIONS,
+    classification_counts,
+    classify_alert,
+    get_review,
+    list_reviews,
+    reviews_by_alert_id,
+)
 from soc_triage.cases.correlation import (
     TECHNIQUE_TO_KILL_CHAIN,
     aggregate_kill_chain,
@@ -35,6 +44,13 @@ from soc_triage.cases.correlation import (
 )
 
 __all__ = [
+    "ALERT_STATUSES",
+    "CLASSIFICATIONS",
+    "classification_counts",
+    "classify_alert",
+    "get_review",
+    "list_reviews",
+    "reviews_by_alert_id",
     "ALLOWED_TRANSITIONS",
     "CANONICAL_STATUSES",
     "CaseError",
