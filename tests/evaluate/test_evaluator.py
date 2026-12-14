@@ -270,7 +270,9 @@ def test_cli_standin_and_benchmark_write_outputs(tmp_path: Path) -> None:
     held = tmp_path / "heldout_test_alerts.json"
     assert cli_main(["--config", str(CONFIG), "standin", "--out", str(held)]) == 0
     rows = json.loads(held.read_text())
-    assert len(rows) == 600 and sum(r["label"] == "malicious" for r in rows) == 36
+    # The attack count depends on the stand-in seed (2026), so read it from the generator.
+    attacks = sum(r["label"] == "malicious" for r in generate_synthetic_alerts(seed=2026, benign_count=0))
+    assert len(rows) == 600 and sum(r["label"] == "malicious" for r in rows) == attacks
     log = tmp_path / "log.md"
     log.write_text("# Log\n")
     assert cli_main(["--config", str(CONFIG), "benchmark", str(held), "--allow-heldout",
