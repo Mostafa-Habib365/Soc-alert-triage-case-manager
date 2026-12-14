@@ -3,7 +3,7 @@
 Owner: Farah · Status: Phase 1 (v1, draft for team sign-off) · Last updated: 2026-12-05
 
 Project: **SOC Alert Triage & Incident Case Manager** (CN5010 Cyber Security / CyberOps, project bank P1).
-This charter states the problem, scope, safety boundaries, research question and success criteria. The technical design is in [`architecture.md`](architecture.md), the detection rules and scoring are in `detection.md` (Zeyad's branch), and the input fields are in [`data_dictionary.md`](data_dictionary.md). The related work is in [`literature_matrix.md`](literature_matrix.md), and reference numbers [n] below follow it.
+This charter states the problem, scope, safety boundaries, research question and success criteria. The technical design is in [`architecture.md`](architecture.md), the detection rules and scoring are in [`triage_engine.md`](triage_engine.md), and the input fields are in [`data_dictionary.md`](data_dictionary.md). The related work is in [`literature_matrix.md`](literature_matrix.md), and reference numbers [n] below follow it.
 
 ---
 
@@ -31,7 +31,7 @@ All five steps run on a validated configuration and SQLite schema (Farah). We th
 | O4 | Enforce the case lifecycle and keep an append-only audit trail | Mostafa | `cases/`, schema triggers |
 | O5 | Let an analyst triage, search and export from a CLI and a dashboard | Ahmed | `cli/`, `app/` |
 | O6 | Make every run reproducible: one seed, with the config SHA-256 and dataset SHA-256 stored in `runs` | Farah | `config.py`, `db/`, run manifest |
-| O7 | Evaluate against baselines, and write the engineering report and IEEE paper from measured results only | Farah (lead), all | evaluation script, experiment log, `paper/` |
+| O7 | Evaluate against baselines, and write the engineering report and IEEE paper from measured results only | Farah (lead), all | evaluation script, experiment log, `docs/paper/` |
 
 ## 3. Scope
 
