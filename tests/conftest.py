@@ -1,5 +1,6 @@
 import csv
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -16,7 +17,7 @@ def log():
 
 
 def pytest_sessionfinish(session):
-    with open("test_results_table.csv", "w", newline="") as f:
+    with open(Path(__file__).resolve().parents[1] / "docs" / "results" / "test_results_table.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["test", "expected", "actual", "result"])
         w.writerows(rows)
