@@ -41,6 +41,27 @@ In line with `CONTRIBUTING.md` §6 and `config/config.yaml` (`safety.synthetic_d
 | `run_id` | `TEXT` | Auto | Foreign key to `runs(run_id)` tying every alert to the exact dataset SHA-256 and `config.yaml` SHA-256. | `run-20261124-01` |
 | `ingested_at` | `TEXT NOT NULL` | Auto | UTC ISO-8601 timestamp set when the row is inserted. | `2026-12-05T12:30:00Z` |
 
+### 2.1 `alert_reviews` table (analyst classification, Phase 3)
+
+The analyst's verdict on one alert (brief section F: True Positive / False Positive / Needs Review), set in the
+dashboard's Alert Queue tab or with `soc_triage.cases.classify_alert`. It is a separate table so the analyst's
+verdict never overwrites, or is confused with, the synthetic ground truth in `alerts.label`. An alert with no row
+here is shown as `Needs Review` / `Open`. Every change is also written to `audit_log` (`entity_type = 'alert'`).
+
+| Column | SQLite Type | Required? | Rules | Example |
+| --- | --- | --- | --- | --- |
+| `alert_id` | `INTEGER PRIMARY KEY` | **Yes** | Foreign key to `alerts(id)`; one review per alert, deleted with the alert. | `42` |
+| `classification` | `TEXT NOT NULL` | **Yes** | `True Positive`, `False Positive` or `Needs Review` (CHECK constraint); `tp` / `fp` / `nr` accepted by the API. | `True Positive` |
+| `severity` | `TEXT` | Optional | Analyst's alert severity: `low`, `medium`, `high`, `critical`; `NULL` = not overridden. | `high` |
+| `status` | `TEXT NOT NULL` | **Yes** | Investigation status `Open`, `Investigating`, `Resolved` (default `Open`). | `Investigating` |
+| `analyst` | `TEXT NOT NULL` | **Yes** | Who saved the review; blank rejected. | `farah` |
+| `comment` | `TEXT` | Optional | Short reason for the verdict. | `Matches spray pattern` |
+| `updated_at` | `TEXT NOT NULL` | Auto | UTC ISO-8601 time of the last save. | `2026-12-14T13:20:00Z` |
+
+Brief section C also lists `description` and `severity_hint` as input fields. This schema does not use those
+names: the rule explanation stored in `detections.explanation` plays the role of `description`, and the triage
+score/priority replaces a source-supplied `severity_hint`.
+
 ---
 
 ## 3. `quarantine` Table & Rejection Reason Codes
