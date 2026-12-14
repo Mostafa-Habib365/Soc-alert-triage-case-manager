@@ -1,0 +1,14 @@
+# Streamlit settings for this project (read when streamlit runs from the repo root).
+# They keep the dashboard offline, as the safety rules require (CONTRIBUTING.md §6).
+
+[server]
+# Listen on this machine only. With an address set, Streamlit also skips the
+# external-IP lookup it otherwise makes to print an "External URL".
+address = "localhost"
+port = 8501
+# No first-run e-mail prompt and no automatic browser launch; open the printed URL.
+headless = true
+
+[browser]
+# Do not send usage statistics to Streamlit.
+gatherUsageStats = false

@@ -71,6 +71,24 @@ def validate_config(cfg: dict[str, Any]) -> dict[str, Any]:
         f"cases.auto_create_min_severity must be one of {SEVERITIES}",
     )
 
+    ev = cfg.get("evaluation")
+    if ev is not None:
+        _require(isinstance(ev, dict), "evaluation must be a mapping")
+        _positive(ev.get("top_k"), "evaluation.top_k")
+        _positive(ev.get("consistency_runs"), "evaluation.consistency_runs")
+        _positive(ev.get("case_window_minutes"), "evaluation.case_window_minutes")
+        _positive(ev.get("heldout_size"), "evaluation.heldout_size")
+        _require(isinstance(ev.get("heldout_standin_seed"), int), "evaluation.heldout_standin_seed must be an integer")
+        for tier in ("flagged_priorities", "urgent_priorities"):
+            prios = ev.get(tier)
+            _require(
+                isinstance(prios, list) and prios and set(prios) <= {"P1", "P2", "P3", "P4"},
+                f"evaluation.{tier} must be a non-empty list of P1..P4",
+            )
+        _require(set(ev["urgent_priorities"]) <= set(ev["flagged_priorities"]),
+                 "evaluation.urgent_priorities must be a subset of evaluation.flagged_priorities")
+        _require(isinstance(ev.get("profiles"), list) and ev["profiles"], "evaluation.profiles must be a list")
+
     # Safety guard required by the course rules: no network contact, synthetic data only.
     _require(cfg["safety"].get("network_access") is False, "safety.network_access must be false")
     _require(cfg["safety"].get("synthetic_data_only") is True, "safety.synthetic_data_only must be true")

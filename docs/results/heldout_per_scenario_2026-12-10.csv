@@ -1,0 +1,31 @@
+method,profile,scenario,alerts,flagged,hit_rate,detected,best_priority
+Proposed,balanced,R001_brute_force,7,7,1.0,True,P2
+Proposed,balanced,R002_off_hours_admin,1,1,1.0,True,P3
+Proposed,balanced,R003_R004_ioc_and_rare_proc,1,1,1.0,True,P2
+Proposed,balanced,R005_impossible_travel,2,1,0.5,True,P2
+Proposed,balanced,R006_port_scan,24,22,0.9167,True,P2
+Proposed,balanced,R007_exfiltration,1,1,1.0,True,P2
+Proposed,high_sensitivity,R001_brute_force,7,7,1.0,True,P1
+Proposed,high_sensitivity,R002_off_hours_admin,1,1,1.0,True,P2
+Proposed,high_sensitivity,R003_R004_ioc_and_rare_proc,1,1,1.0,True,P1
+Proposed,high_sensitivity,R005_impossible_travel,2,1,0.5,True,P2
+Proposed,high_sensitivity,R006_port_scan,24,23,0.9583,True,P1
+Proposed,high_sensitivity,R007_exfiltration,1,1,1.0,True,P1
+Proposed,low_noise,R001_brute_force,7,6,0.8571,True,P2
+Proposed,low_noise,R002_off_hours_admin,1,0,0.0,False,P4
+Proposed,low_noise,R003_R004_ioc_and_rare_proc,1,1,1.0,True,P2
+Proposed,low_noise,R005_impossible_travel,2,1,0.5,True,P3
+Proposed,low_noise,R006_port_scan,24,22,0.9167,True,P3
+Proposed,low_noise,R007_exfiltration,1,1,1.0,True,P2
+Baseline A (FIFO),-,R001_brute_force,7,7,1.0,True,P3
+Baseline A (FIFO),-,R002_off_hours_admin,1,1,1.0,True,P3
+Baseline A (FIFO),-,R003_R004_ioc_and_rare_proc,1,1,1.0,True,P3
+Baseline A (FIFO),-,R005_impossible_travel,2,2,1.0,True,P3
+Baseline A (FIFO),-,R006_port_scan,24,24,1.0,True,P3
+Baseline A (FIFO),-,R007_exfiltration,1,1,1.0,True,P3
+Baseline B (raw severity),-,R001_brute_force,7,7,1.0,True,P3
+Baseline B (raw severity),-,R002_off_hours_admin,1,0,0.0,False,P4
+Baseline B (raw severity),-,R003_R004_ioc_and_rare_proc,1,0,0.0,False,P4
+Baseline B (raw severity),-,R005_impossible_travel,2,0,0.0,False,P4
+Baseline B (raw severity),-,R006_port_scan,24,0,0.0,False,P4
+Baseline B (raw severity),-,R007_exfiltration,1,0,0.0,False,P4

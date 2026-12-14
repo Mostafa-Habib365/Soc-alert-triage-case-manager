@@ -1,0 +1,51 @@
+method,profile,scenario,alerts,flagged,hit_rate,detected,best_priority
+Proposed,balanced,brute_force,24,24,1.0,True,P2
+Proposed,balanced,brute_force_success,2,0,0.0,False,P4
+Proposed,balanced,exfiltration,4,4,1.0,True,P2
+Proposed,balanced,impossible_travel,6,3,0.5,True,P2
+Proposed,balanced,ioc_execution,4,4,1.0,True,P1
+Proposed,balanced,off_hours_admin,3,3,1.0,True,P3
+Proposed,balanced,password_spray,15,15,1.0,True,P2
+Proposed,balanced,port_scan,23,21,0.913,True,P2
+Proposed,balanced,rare_tool,2,0,0.0,False,P4
+Proposed,balanced,slow_port_probe,8,0,0.0,False,P4
+Proposed,high_sensitivity,brute_force,24,24,1.0,True,P1
+Proposed,high_sensitivity,brute_force_success,2,0,0.0,False,P4
+Proposed,high_sensitivity,exfiltration,4,4,1.0,True,P1
+Proposed,high_sensitivity,impossible_travel,6,3,0.5,True,P1
+Proposed,high_sensitivity,ioc_execution,4,4,1.0,True,P1
+Proposed,high_sensitivity,off_hours_admin,3,3,1.0,True,P2
+Proposed,high_sensitivity,password_spray,15,15,1.0,True,P1
+Proposed,high_sensitivity,port_scan,23,22,0.9565,True,P1
+Proposed,high_sensitivity,rare_tool,2,0,0.0,False,P4
+Proposed,high_sensitivity,slow_port_probe,8,6,0.75,True,P3
+Proposed,low_noise,brute_force,24,21,0.875,True,P2
+Proposed,low_noise,brute_force_success,2,0,0.0,False,P4
+Proposed,low_noise,exfiltration,4,4,1.0,True,P2
+Proposed,low_noise,impossible_travel,6,3,0.5,True,P3
+Proposed,low_noise,ioc_execution,4,4,1.0,True,P2
+Proposed,low_noise,off_hours_admin,3,0,0.0,False,P4
+Proposed,low_noise,password_spray,15,13,0.8667,True,P2
+Proposed,low_noise,port_scan,23,20,0.8696,True,P3
+Proposed,low_noise,rare_tool,2,0,0.0,False,P4
+Proposed,low_noise,slow_port_probe,8,0,0.0,False,P4
+Baseline A (FIFO),-,brute_force,24,24,1.0,True,P3
+Baseline A (FIFO),-,brute_force_success,2,2,1.0,True,P3
+Baseline A (FIFO),-,exfiltration,4,4,1.0,True,P3
+Baseline A (FIFO),-,impossible_travel,6,6,1.0,True,P3
+Baseline A (FIFO),-,ioc_execution,4,4,1.0,True,P3
+Baseline A (FIFO),-,off_hours_admin,3,3,1.0,True,P3
+Baseline A (FIFO),-,password_spray,15,15,1.0,True,P3
+Baseline A (FIFO),-,port_scan,23,23,1.0,True,P3
+Baseline A (FIFO),-,rare_tool,2,2,1.0,True,P3
+Baseline A (FIFO),-,slow_port_probe,8,8,1.0,True,P3
+Baseline B (raw severity),-,brute_force,24,20,0.8333,True,P2
+Baseline B (raw severity),-,brute_force_success,2,2,1.0,True,P2
+Baseline B (raw severity),-,exfiltration,4,4,1.0,True,P1
+Baseline B (raw severity),-,impossible_travel,6,5,0.8333,True,P2
+Baseline B (raw severity),-,ioc_execution,4,4,1.0,True,P1
+Baseline B (raw severity),-,off_hours_admin,3,2,0.6667,True,P2
+Baseline B (raw severity),-,password_spray,15,13,0.8667,True,P2
+Baseline B (raw severity),-,port_scan,23,16,0.6957,True,P3
+Baseline B (raw severity),-,rare_tool,2,1,0.5,True,P3
+Baseline B (raw severity),-,slow_port_probe,8,0,0.0,False,P4

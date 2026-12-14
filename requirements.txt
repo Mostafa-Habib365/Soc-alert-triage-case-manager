@@ -3,3 +3,8 @@
 PyYAML==6.0.2
 pytest==8.3.3
 ruff==0.7.4
+streamlit==1.68.0   # dashboard (src/soc_triage/ui/app.py); offline settings in .streamlit/config.toml
+pandas==3.1.2       # dashboard tables
+typer==0.12.5        # command-line interface
+matplotlib
+scikit-learn

@@ -1,0 +1,112 @@
+{
+  "started_utc": "2026-12-06T23:50:36Z",
+  "dev_file": "exports/dev/synthetic_alerts.json",
+  "dev_sha256": "ee4e40d30450fdb2eb448d19d31744d545a782628732cd67e4440993a9d77d15",
+  "config_sha256": "6451f624a73acbf0dd0a5075f8adfcaadef58ea674615168cf02f09857b4ad81",
+  "alerts": 400,
+  "rejected": {},
+  "grid": {
+    "severity": [
+      15,
+      30
+    ],
+    "asset_criticality": [
+      10,
+      20
+    ],
+    "ioc": [
+      30
+    ],
+    "burst": [
+      20,
+      30,
+      40
+    ],
+    "mitre": [
+      30,
+      40,
+      50
+    ],
+    "window_minutes": [
+      5,
+      10,
+      15
+    ],
+    "saturation_count": [
+      3,
+      5,
+      8
+    ],
+    "port_scan_min_ports": [
+      5,
+      10,
+      20
+    ]
+  },
+  "grid_points": 972,
+  "chosen": {
+    "balanced": {
+      "severity": 15,
+      "asset_criticality": 10,
+      "ioc": 30,
+      "burst": 30,
+      "mitre": 50,
+      "window_minutes": 15,
+      "saturation_count": 3,
+      "port_scan_min_ports": 5,
+      "urgent_precision": 1.0,
+      "urgent_recall": 0.7778,
+      "urgent_f1": 0.875,
+      "benign_urgent": 0,
+      "benign_urgent_rate": 0.0,
+      "flagged_precision": 0.8684,
+      "flagged_recall": 0.9167,
+      "flagged_f1": 0.8919,
+      "benign_flagged": 5,
+      "benign_flagged_rate": 0.0137,
+      "top_k_recall": 1.0
+    },
+    "high_sensitivity": {
+      "severity": 30,
+      "asset_criticality": 20,
+      "ioc": 30,
+      "burst": 40,
+      "mitre": 50,
+      "window_minutes": 15,
+      "saturation_count": 3,
+      "port_scan_min_ports": 10,
+      "urgent_precision": 0.9412,
+      "urgent_recall": 0.8889,
+      "urgent_f1": 0.9143,
+      "benign_urgent": 2,
+      "benign_urgent_rate": 0.0055,
+      "flagged_precision": 0.4096,
+      "flagged_recall": 0.9444,
+      "flagged_f1": 0.5714,
+      "benign_flagged": 49,
+      "benign_flagged_rate": 0.1346,
+      "top_k_recall": 1.0
+    },
+    "low_noise": {
+      "severity": 15,
+      "asset_criticality": 10,
+      "ioc": 30,
+      "burst": 30,
+      "mitre": 30,
+      "window_minutes": 15,
+      "saturation_count": 3,
+      "port_scan_min_ports": 10,
+      "urgent_precision": 1.0,
+      "urgent_recall": 0.1944,
+      "urgent_f1": 0.3256,
+      "benign_urgent": 0,
+      "benign_urgent_rate": 0.0,
+      "flagged_precision": 1.0,
+      "flagged_recall": 0.8611,
+      "flagged_f1": 0.9254,
+      "benign_flagged": 0,
+      "benign_flagged_rate": 0.0,
+      "top_k_recall": 1.0
+    }
+  }
+}
