@@ -444,7 +444,7 @@ def write_synthetic_dataset(
                 writer.writerow({k: ("" if r.get(k) is None else r.get(k)) for k in ALERT_FIELDNAMES})
     elif ext == ".json":
         clean_rows = [{k: v for k, v in r.items() if v is not None} for r in rows]
-        target.write_text(json.dumps(clean_rows, indent=2) + "\n", encoding="utf-8")
+        target.write_text(json.dumps(clean_rows, indent=2) + "\n", encoding="utf-8", newline="\n")
     else:
         raise ValueError(f"Output path must end with .csv or .json (got {target})")
     return target
