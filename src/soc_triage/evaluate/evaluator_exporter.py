@@ -572,10 +572,16 @@ def build_case_report(conn: sqlite3.Connection, case_id: int) -> dict[str, Any]:
     conn.row_factory = sqlite3.Row
     case = get_case(conn, case_id)
     dets = _case_detections(conn, case_id)
+    reviews = {r["alert_id"]: r for r in conn.execute(
+        "SELECT r.* FROM alert_reviews r JOIN case_alerts ca ON ca.alert_id = r.alert_id WHERE ca.case_id = ?",
+        (case_id,))}
     alerts = []
     for a in case["alerts"]:
         alert = {k: v for k, v in a.items() if k not in GROUND_TRUTH_FIELDS and k != "raw"}
         alert["detections"] = dets.get(a["alert_id"], [])
+        rev = reviews.get(a["id"])
+        alert["classification"] = rev["classification"] if rev else "Needs Review"
+        alert["review_status"] = rev["status"] if rev else "Open"
         alerts.append(alert)
     timeline = [
         {k: v for k, v in t.items()} for t in get_case_timeline(conn, case_id)
@@ -631,14 +637,14 @@ def render_markdown(report: Mapping[str, Any], generated_at: str) -> str:
     out += [f"| {t['timestamp']} | {t['kind']} | {_md_cell(t.get('stage'))} | {_md_cell(t.get('actor_or_source'))} "
             f"| {_md_cell(t.get('summary'))} |" for t in report["timeline"]]
     out += ["", "## 4. Linked alerts and triage rationale", "",
-            "| Alert | Time | Source:event | Host | User | Src IP | Score | Why it was raised |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+            "| Alert | Time | Source:event | Host | User | Src IP | Score | Analyst classification | Why it was raised |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for a in report["alerts"]:
         d = a["detections"][0] if a["detections"] else {}
         score = f"{d['score']:.1f}" if d else "-"
         out.append(
             f"| `{a['alert_id']}` | {a['timestamp']} | {a['source']}:{a['event_type']} | {_md_cell(a.get('host'))} "
-            f"| {_md_cell(a.get('user'))} | {_md_cell(a.get('src_ip'))} | {score} "
+            f"| {_md_cell(a.get('user'))} | {_md_cell(a.get('src_ip'))} | {score} | {a['classification']} "
             f"| {_md_cell(d.get('explanation', 'No detection stored'))} |"
         )
     out += ["", f"## 5. Analyst notes ({len(report['notes'])})", ""]
@@ -676,7 +682,8 @@ def render_html(report: Mapping[str, Any], generated_at: str) -> str:
     for a in report["alerts"]:
         d = a["detections"][0] if a["detections"] else {}
         alerts.append([a["alert_id"], a["timestamp"], f"{a['source']}:{a['event_type']}", a.get("host"), a.get("user"),
-                       a.get("src_ip"), f"{d['score']:.1f}" if d else "-", d.get("explanation", "No detection stored")])
+                       a.get("src_ip"), f"{d['score']:.1f}" if d else "-", a["classification"],
+                       d.get("explanation", "No detection stored")])
     sections = [
         ("1. Summary", f"<p>{e(c['summary']) or '<em>No summary recorded.</em>'}</p>"),
         ("2. MITRE ATT&CK kill chain", table(["#", "Stage", "Tactic", "Techniques"],
@@ -686,7 +693,8 @@ def render_html(report: Mapping[str, Any], generated_at: str) -> str:
                                     [[t["timestamp"], t["kind"], t.get("stage"), t.get("actor_or_source"),
                                       t.get("summary")] for t in report["timeline"]])),
         ("4. Linked alerts and triage rationale", table(
-            ["Alert", "Time", "Source:event", "Host", "User", "Src IP", "Score", "Why it was raised"], alerts)),
+            ["Alert", "Time", "Source:event", "Host", "User", "Src IP", "Score", "Analyst classification",
+             "Why it was raised"], alerts)),
         (f"5. Analyst notes ({len(report['notes'])})",
          table(["Time", "Author", "Note"], [[n["created_at"], n["author"], n["body"]] for n in report["notes"]])),
         (f"6. Evidence ({len(report['evidence'])})",

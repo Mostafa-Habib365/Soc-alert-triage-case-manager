@@ -1,3 +1,5 @@
+# Figures 1-3 for the report (Ahmed, Phase 3). Inputs: the final held-out run in docs/results/*_2026-12-14.*
+# Run from anywhere: python src/make_figures.py  -> figures/*.png
 import os
 import pandas as pd, matplotlib.pyplot as plt
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -6,9 +8,9 @@ os.makedirs("figures", exist_ok=True)
 def save(name):
     plt.tight_layout(); plt.savefig(f"figures/{name}.png", dpi=300); plt.close()
 
-pred = pd.read_csv("results/heldout_predictions_2026-12-11.csv")
-m = pd.read_csv("results/heldout_metrics_2026-12-10.csv")
-s = pd.read_csv("results/threshold_sensitivity_2026-12-11.csv")
+pred = pd.read_csv("docs/results/heldout_predictions_2026-12-14.csv")
+m = pd.read_csv("docs/results/heldout_metrics_2026-12-14.csv")
+s = pd.read_csv("docs/results/threshold_sensitivity_2026-12-14.csv")
 
 # Fig 1: priority vs true label (Proposed, balanced)
 p = pred[(pred.method == "Proposed") & (pred.profile == "balanced")]
