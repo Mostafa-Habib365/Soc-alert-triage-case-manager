@@ -104,11 +104,13 @@ src/soc_triage/
     ui/app.py                 Streamlit dashboard                                    Ahmed (+ Farah: review, filters, export)
 src/make_figures.py           report figures 1-3 -> figures/                         Ahmed
 tests/                        pytest suite (273 tests), one folder per module
-docs/                         design docs, experiment log, results, report chapters
+docs/                         charter, literature, design docs, experiment log,
+                              results, report chapters, paper/ (paper draft)
 ```
 
 ## Documentation
 
+- [Project charter and safety scope](docs/project_charter.md) and [literature matrix](docs/literature_matrix.md)
 - [Architecture and module interfaces](docs/architecture.md)
 - [Triage engine: scoring formula, baselines, profiles, tuning, FP/FN cases](docs/triage_engine.md)
 - [Evaluation and case reports: metrics, commands, outputs](docs/evaluation.md)
