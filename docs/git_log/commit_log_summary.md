@@ -1,6 +1,6 @@
 # Git Commit Log Summary
 
-Prepared by Ziad Ahmed (Student 1) · CN5010 Phase 3, Step 2 · Snapshot of 14 Dec 2026 (code freeze): `main` at `e33987a` plus the six commits of `feature/zeyad-phase3-report`.
+Prepared by Ziad Ahmed (Student 1) · CN5010 Phase 3, Step 2 · Snapshot of 14 Dec 2026 (code freeze): `main` at `e33987a` plus the five commits of `feature/zeyad-phase3-report` made before this export.
 
 Full export: [`commit_log.csv`](commit_log.csv), one row per commit with date, hash, person, type, subject, files changed and lines added/removed. Lines count code, tests and documents; generated data files and figures are left out so they do not swamp the numbers.
 
