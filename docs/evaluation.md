@@ -53,8 +53,12 @@ Positives are alerts with `label == malicious`. A method "flags" an alert when i
   original line still contains the label.
 - The case database for the reduction metric is built from scratch for each method. It holds only the alerts that
   method flagged, without ground truth, plus one `detections` row per alert with the triage score, severity and
-  rationale (rule id `TRIAGE_<technique>`). This matters because `correlation._infer_alert_signal` falls back to
-  `label` and `scenario` when an alert has no detection.
+  rationale (rule id `TRIAGE_<technique>`), so correlation uses the method's own verdicts.
+- Correlation itself no longer reads ground truth (fixed 16 Dec): when an alert has no detection,
+  `correlation._infer_alert_signal` uses only observable fields (IOC hash match, bytes out, failed-login and
+  port-scan bursts, admin logins). `tests/cases/test_correlation_and_timeline.py` checks that flipping or removing
+  `label`/`scenario` gives identical cases. Before the fix it fell back to `label`/`scenario`; the held-out numbers
+  were not affected because the evaluator always supplies detections, and a re-run on 16 Dec gave the same table.
 - A test flips every label and checks that the triage output does not change.
 
 ## 4. Case report contents

@@ -41,27 +41,25 @@ def conn(tmp_path: Path):
         c.close()
 
 
-def test_correlate_15min_window_peak_priority_and_kill_chain(tmp_path: Path, cfg: dict, conn) -> None:
-    # Multi-stage attack within 15 minutes sharing src_ip and then host ws-09:
-    # 10:00 port scan from 203.0.113.55 -> ws-09 (medium, T1046 Discovery)
-    # 10:04 brute force from 203.0.113.55 -> ws-09 (high, T1110.001 Credential Access)
-    # 10:11 IOC dropper execution on ws-09 (critical, T1204.002 Execution)
-    # Plus an unrelated event 45 minutes later (> 15m window -> separate case)
-    events = [
+def _multi_stage_events() -> list[dict]:
+    scan = [
         {
-            "alert_id": "M-01",
-            "timestamp": "2026-11-24T10:00:00Z",
+            "alert_id": f"M-01-{port}",
+            "timestamp": f"2026-11-24T10:00:{port - 20:02d}Z",
             "source": "firewall",
             "event_type": "connection",
             "host": "ws-09",
             "src_ip": "203.0.113.55",
-            "dst_port": 445,
+            "dst_port": port,
             "label": "malicious",
             "scenario": "R006_port_scan",
-        },
+        }
+        for port in range(20, 40)
+    ]
+    brute = [
         {
-            "alert_id": "M-02",
-            "timestamp": "2026-11-24T10:04:00Z",
+            "alert_id": f"M-02-{i}",
+            "timestamp": f"2026-11-24T10:04:{i * 10:02d}Z",
             "source": "auth",
             "event_type": "login_failed",
             "user": "alice",
@@ -69,7 +67,12 @@ def test_correlate_15min_window_peak_priority_and_kill_chain(tmp_path: Path, cfg
             "src_ip": "203.0.113.55",
             "label": "malicious",
             "scenario": "R001_brute_force",
-        },
+        }
+        for i in range(5)
+    ]
+    return [
+        *scan,
+        *brute,
         {
             "alert_id": "M-03",
             "timestamp": "2026-11-24T10:11:00Z",
@@ -94,6 +97,60 @@ def test_correlate_15min_window_peak_priority_and_kill_chain(tmp_path: Path, cfg
             "scenario": "R007_exfiltration",
         },
     ]
+
+
+def test_correlation_ignores_ground_truth_label_and_scenario(tmp_path: Path, cfg: dict) -> None:
+    """Cases must be identical whether the synthetic answer columns are present, wrong, or missing."""
+
+    def cases_for(events: list[dict], name: str) -> list[tuple[str, int, str]]:
+        c = connect(init_db(tmp_path / f"{name}.db"))
+        try:
+            path = tmp_path / f"{name}.json"
+            path.write_text(json.dumps(events), encoding="utf-8")
+            ingest_file(c, path, cfg, run_id=name)
+            out = []
+            for cid in correlate_alerts_to_cases(c, window_minutes=15, min_severity="medium"):
+                case = get_case(c, cid)
+                out.append((case["severity"], case["alert_count"], case["summary"].split("|", 1)[1]))
+            return out
+        finally:
+            c.close()
+
+    events = _multi_stage_events()
+    # A lone failed login and a lone connection are benign noise, even when labelled malicious.
+    events.append(
+        {
+            "alert_id": "N-1",
+            "timestamp": "2026-11-24T13:00:00Z",
+            "source": "auth",
+            "event_type": "login_failed",
+            "user": "bob",
+            "host": "ws-02",
+            "src_ip": "192.0.2.10",
+            "label": "malicious",
+            "scenario": "R001_brute_force",
+        }
+    )
+    flipped = [
+        {**e, "label": "benign" if e.get("label") == "malicious" else "malicious", "scenario": "benign_baseline"}
+        for e in events
+    ]
+    stripped = [{k: v for k, v in e.items() if k not in ("label", "scenario")} for e in events]
+
+    original = cases_for(events, "original")
+    assert len(original) == 2
+    assert cases_for(flipped, "flipped") == original
+    assert cases_for(stripped, "stripped") == original
+
+
+def test_correlate_15min_window_peak_priority_and_kill_chain(tmp_path: Path, cfg: dict, conn) -> None:
+    # Multi-stage attack within 15 minutes sharing src_ip and then host ws-09. Every signal is
+    # observable (no ground-truth label/scenario is needed for correlation):
+    # 10:00 port scan: 20 distinct ports from 203.0.113.55 -> ws-09 (medium, T1046 Discovery)
+    # 10:04 brute force: 5 failed logins for alice from 203.0.113.55 (high, T1110.001 Credential Access)
+    # 10:11 IOC dropper execution on ws-09, hash on the fake IOC list (critical, T1204.002 Execution)
+    # Plus an unrelated 9 MB upload 49 minutes later (> 15m window -> separate case)
+    events = _multi_stage_events()
     json_path = tmp_path / "multi_stage.json"
     json_path.write_text(json.dumps(events), encoding="utf-8")
     ingest_file(conn, json_path, cfg, run_id="run-corr")
@@ -102,7 +159,7 @@ def test_correlate_15min_window_peak_priority_and_kill_chain(tmp_path: Path, cfg
     assert len(case_ids) == 2
 
     first_case = get_case(conn, case_ids[0])
-    assert first_case["alert_count"] == 3
+    assert first_case["alert_count"] == 26  # 20 scan + 5 failed logins + 1 dropper
     assert first_case["severity"] == "critical"
     assert first_case["priority"] == "P1-Critical"
     assert "Kill-Chain:" in first_case["summary"]
