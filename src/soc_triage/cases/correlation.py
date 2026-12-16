@@ -56,30 +56,96 @@ def _parse_iso_utc(ts_text: str) -> datetime:
     return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
 
 
-def _infer_alert_signal(alert_row: dict[str, Any]) -> tuple[str, str | None]:
-    """Fallback severity & MITRE technique inference when `detections` is empty."""
-    scen = (alert_row.get("scenario") or "").lower()
+# Thresholds for the fallback inference below. They mirror config.yaml (detection.brute_force,
+# detection.port_scan, triage.mitre.exfil_min_bytes) so correlation works without a config object.
+_BRUTE_FORCE_MIN_FAILS = 5
+_BRUTE_FORCE_WINDOW = timedelta(minutes=10)
+_PORT_SCAN_MIN_PORTS = 20
+_PORT_SCAN_WINDOW = timedelta(minutes=5)
+_EXFIL_MIN_BYTES = 5_000_000
+_ADMIN_USERS = frozenset({"admin", "root", "administrator"})
+
+
+def _observable_context(alert_rows: list[dict[str, Any]]) -> dict[int, dict[str, bool]]:
+    """Mark alerts that belong to a burst, using observable fields only (never `label`/`scenario`).
+
+    - brute_force: one of >= 5 failed logins by the same user or src_ip within 10 minutes
+    - port_scan: one of the connections from a src_ip that reached >= 20 distinct dst_ports within 5 minutes
+    Every alert in a burst is marked, not just the one that crossed the threshold.
+    """
+    parsed: list[tuple[datetime, int, dict[str, Any]]] = []
+    for a in alert_rows:
+        try:
+            parsed.append((_parse_iso_utc(a["timestamp"]), int(a["id"]), a))
+        except (ValueError, TypeError, KeyError):
+            continue
+    parsed.sort(key=lambda x: (x[0], x[1]))
+
+    fails_by_key: dict[tuple[str, str], list[tuple[datetime, int]]] = defaultdict(list)
+    conns_by_ip: dict[str, list[tuple[datetime, int, Any]]] = defaultdict(list)
+    brute: set[int] = set()
+    scan: set[int] = set()
+    for dt, aid, a in parsed:
+        ev = (a.get("event_type") or "").lower()
+        if ev == "login_failed":
+            for key in (("user", (a.get("user") or "").lower()), ("ip", a.get("src_ip") or "")):
+                if not key[1]:
+                    continue
+                fails_by_key[key].append((dt, aid))
+                recent = [i for t, i in fails_by_key[key] if dt - t <= _BRUTE_FORCE_WINDOW]
+                if len(recent) >= _BRUTE_FORCE_MIN_FAILS:
+                    brute.update(recent)
+        ip = a.get("src_ip")
+        if ev == "connection" and ip and a.get("dst_port") is not None:
+            conns_by_ip[ip].append((dt, aid, a["dst_port"]))
+            recent_c = [(i, p) for t, i, p in conns_by_ip[ip] if dt - t <= _PORT_SCAN_WINDOW]
+            if len({p for _, p in recent_c}) >= _PORT_SCAN_MIN_PORTS:
+                scan.update(i for i, _ in recent_c)
+    return {aid: {"brute_force": aid in brute, "port_scan": aid in scan} for _, aid, _ in parsed}
+
+
+def _infer_alert_signal(
+    alert_row: dict[str, Any],
+    context: dict[str, bool] | None = None,
+    ioc_hashes: frozenset[str] = frozenset(),
+) -> tuple[str, str | None]:
+    """Fallback severity & MITRE technique inference when `detections` is empty.
+
+    Uses only fields an analyst would see in a real alert. The synthetic ground-truth columns
+    `label` and `scenario` are never read, so evaluation results cannot leak into the cases.
+    """
+    ctx = context or {}
     ev = (alert_row.get("event_type") or "").lower()
     user = (alert_row.get("user") or "").lower()
     bytes_out = alert_row.get("bytes_out")
+    file_hash = (alert_row.get("file_hash") or "").strip().lower()
 
-    if "r003" in scen or (alert_row.get("label") == "malicious" and alert_row.get("file_hash")):
+    if file_hash and file_hash in ioc_hashes:
         return "critical", "T1204.002"
-    if "r007" in scen or (isinstance(bytes_out, int) and bytes_out >= 5_000_000):
+    if isinstance(bytes_out, int) and bytes_out >= _EXFIL_MIN_BYTES:
         return "high", "T1041"
-    if "r005" in scen:
-        return "high", "T1078"
-    if "r001" in scen or ev == "login_failed":
-        return ("high", "T1110.001") if alert_row.get("label") == "malicious" else ("low", "T1110.001")
-    if "r006" in scen:
+    if ev == "login_failed":
+        return ("high", "T1110.001") if ctx.get("brute_force") else ("low", "T1110.001")
+    if ev == "connection" and ctx.get("port_scan"):
         return "medium", "T1046"
-    if "r002" in scen or (ev == "login_success" and user in {"admin", "root", "administrator"}):
+    if ev == "login_success" and user in _ADMIN_USERS:
         return "medium", "T1078"
-    if "r004" in scen:
-        return "low", "T1059"
-    if alert_row.get("label") == "malicious":
-        return "high", None
     return "low", None
+
+
+def _default_ioc_hashes() -> frozenset[str]:
+    """Fake IOC hashes from the project's IOC file, plus the generator's built-in fake hash."""
+    from soc_triage.ingest.generator import FAKE_IOC_SHA256
+
+    hashes = {FAKE_IOC_SHA256.lower()}
+    try:
+        from soc_triage.config import load_config
+        from soc_triage.triage.triage_engine import load_iocs
+
+        hashes |= set(load_iocs(load_config())[0])
+    except Exception:  # missing/invalid config: the built-in fake hash is enough
+        pass
+    return frozenset(hashes)
 
 
 def aggregate_kill_chain(techniques: list[str]) -> list[dict[str, Any]]:
@@ -135,6 +201,7 @@ def correlate_alerts_to_cases(
     only_suspicious: bool = True,
     run_id: str | None = None,
     actor: str = "correlation_engine",
+    ioc_hashes: frozenset[str] | None = None,
 ) -> list[int]:
     """Cluster alerts sharing `host` OR `src_ip` within `window_minutes` (default 15m)
     into unified Incident Cases.
@@ -176,6 +243,9 @@ def correlate_alerts_to_cases(
     for dr in det_rows:
         dets_by_alert[int(dr["alert_id"])].append(dict(dr))
 
+    iocs = frozenset(h.lower() for h in ioc_hashes) if ioc_hashes is not None else _default_ioc_hashes()
+    context = _observable_context(alert_rows)
+
     candidates: list[dict[str, Any]] = []
     for a in alert_rows:
         aid = int(a["id"])
@@ -185,9 +255,9 @@ def correlate_alerts_to_cases(
             techs = [d["mitre_technique"] for d in dets if d.get("mitre_technique")]
             is_flagged = True
         else:
-            peak_sev, inferred_tech = _infer_alert_signal(a)
+            peak_sev, inferred_tech = _infer_alert_signal(a, context.get(aid), iocs)
             techs = [inferred_tech] if inferred_tech else []
-            is_flagged = (a.get("label") == "malicious") or (SEVERITY_RANK[peak_sev] >= SEVERITY_RANK["medium"])
+            is_flagged = SEVERITY_RANK[peak_sev] >= SEVERITY_RANK["medium"]
 
         if only_suspicious and not is_flagged:
             continue
@@ -364,7 +434,9 @@ def get_case_kill_chain(conn: sqlite3.Connection, case_id: int) -> list[dict[str
             (case_id,),
         ).fetchall()
     ]
-    inferred_techs = [t for a in alert_rows for _, t in [_infer_alert_signal(a)] if t]
+    context = _observable_context(alert_rows)
+    iocs = _default_ioc_hashes()
+    inferred_techs = [t for a in alert_rows for _, t in [_infer_alert_signal(a, context.get(int(a["id"])), iocs)] if t]
     return aggregate_kill_chain(det_techs + inferred_techs)
 
 
@@ -386,9 +458,11 @@ def get_case_timeline(conn: sqlite3.Connection, case_id: int) -> list[dict[str, 
         """,
         (case_id,),
     ).fetchall()
-    for a_row in alerts:
-        a = dict(a_row)
-        sev, tech = _infer_alert_signal(a)
+    alert_dicts = [dict(r) for r in alerts]
+    context = _observable_context(alert_dicts)
+    iocs = _default_ioc_hashes()
+    for a in alert_dicts:
+        sev, tech = _infer_alert_signal(a, context.get(int(a["id"])), iocs)
         stage_info = aggregate_kill_chain([tech] if tech else [])
         stage_name = stage_info[0]["stage"] if stage_info else "Telemetry"
         timeline.append(
