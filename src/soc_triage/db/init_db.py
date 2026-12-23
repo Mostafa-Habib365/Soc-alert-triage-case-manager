@@ -45,6 +45,29 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     return conn
 
 
+def _add_alert_severity(conn: sqlite3.Connection) -> None:
+    """Upgrade a database made before `alerts.severity` existed (added 23 Dec 2026).
+
+    The column is optional, so the schema version stays 1 and older code can still open the file.
+    Rows loaded from JSON get their severity back from `raw`; CSV rows must be loaded again,
+    because `raw` holds the CSV line without its header.
+    """
+    if "severity" in {r["name"] for r in conn.execute("PRAGMA table_info(alerts)")}:
+        return
+    conn.execute(
+        "ALTER TABLE alerts ADD COLUMN severity TEXT "
+        "CHECK (severity IS NULL OR severity IN ('info', 'low', 'medium', 'high', 'critical'))"
+    )
+    conn.execute(
+        """
+        UPDATE alerts SET severity = lower(trim(json_extract(raw, '$.severity')))
+        WHERE CASE WHEN json_valid(raw) AND json_type(raw) = 'object'
+                   THEN lower(trim(json_extract(raw, '$.severity'))) IN ('info', 'low', 'medium', 'high', 'critical')
+                   ELSE 0 END
+        """
+    )
+
+
 def init_db(db_path: str | Path, reset: bool = False) -> Path:
     """Create every table, index and trigger. Safe to run more than once.
 
@@ -61,6 +84,7 @@ def init_db(db_path: str | Path, reset: bool = False) -> Path:
     try:
         with conn:
             conn.executescript(schema_sql)
+            _add_alert_severity(conn)
             row = conn.execute("SELECT MAX(version) AS v FROM schema_version").fetchone()
             if row["v"] is None:
                 conn.execute("INSERT INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,))

@@ -1,5 +1,7 @@
+import hashlib
 import sys
 import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -8,17 +10,26 @@ sys.path.insert(0, str(ROOT / "src"))
 import pandas as pd
 import streamlit as st
 
-from soc_triage.triage.triage_engine import run_method
+from soc_triage.triage import run_method, save_verdicts
+from soc_triage.triage.cli import read_alert_file
 from soc_triage.cases import (ALERT_STATUSES, CLASSIFICATIONS, CaseError, add_note, change_status,
                               classification_counts, classify_alert, correlate_alerts_to_cases, create_case,
                               get_case_kill_chain, get_case_timeline, get_review, list_cases, reviews_by_alert_id)
-from soc_triage.evaluate import export_case_report
-from soc_triage.ingest import filter_options, search_alerts
+from soc_triage.evaluate import evaluate_heldout, export_case_report
+from soc_triage.ingest import filter_options, ingest_batch, search_alerts
 from soc_triage.config import load_config
 from soc_triage.db.init_db import connect, init_db
 from soc_triage.ingest import generate_synthetic_alerts, ingest_file, write_synthetic_dataset
 
 STATUSES = ["New", "Triaged", "Investigating", "Contained", "Closed", "False Positive"]
+
+
+def app_config():
+    """Team config with an absolute IOC path, so scores do not depend on the folder the app starts from."""
+    cfg = load_config(str(ROOT / "config" / "config.yaml"))
+    cfg["paths"]["ioc_file"] = str(ROOT / cfg["paths"]["ioc_file"])
+    return cfg
+
 
 st.set_page_config(page_title="SOC Dashboard", layout="wide")
 db_path = st.sidebar.text_input("SQLite DB path", "data/soc.db")
@@ -41,8 +52,16 @@ if st.sidebar.button("Load sample data (click once)"):
     with tempfile.TemporaryDirectory() as tmp:
         csv_file = write_synthetic_dataset(
             generate_synthetic_alerts(seed=42, benign_count=40, include_attacks=True), Path(tmp) / "s.csv")
-        db(ingest_file, csv_file, load_config(str(ROOT / "config" / "config.yaml")), run_id="dashboard-demo")
+        db(ingest_file, csv_file, app_config(), run_id="dashboard-demo")
     st.sidebar.success("Loaded")
+
+uploads = st.sidebar.file_uploader("Upload alert files (CSV or JSON)", type=["csv", "json", "jsonl"],
+                                   accept_multiple_files=True)
+if uploads and st.sidebar.button("Load uploaded files"):
+    batch = db(ingest_batch, uploads, app_config())
+    st.sidebar.success(batch.summary())
+    for name, error in batch.errors.items():
+        st.sidebar.error(f"{name}: {error}")
 
 st.title("SOC Alert Triage Dashboard")
 t1, t2, t3, t4 = st.tabs(["Alert Queue", "Incident Cases", "Case Editor", "Quarantine & Benchmarks"])
@@ -53,7 +72,7 @@ with t1:
     if not alerts:
         st.info("No alerts yet. Click 'Load sample data' in the sidebar.")
     else:
-        cfg = load_config(str(ROOT / "config" / "config.yaml"))
+        cfg = app_config()
         res = pd.DataFrame(run_method("proposed", alerts, cfg, "balanced"))
         # Analyst verdicts are stored in SQLite (alert_reviews), so they are still here after a restart.
         reviews = db(reviews_by_alert_id)
@@ -116,7 +135,11 @@ with t1:
 
 with t2:
     if st.button("Run alert-to-case correlation"):
-        ids = db(correlate_alerts_to_cases)
+        # Cases are built from the same triage verdicts as the Alert Queue, as in the benchmark.
+        rows = q("SELECT * FROM alerts")
+        if rows:
+            db(save_verdicts, run_method("proposed", rows, app_config(), "balanced"))
+        ids = db(correlate_alerts_to_cases, triaged_only=True)
         st.success(f"{len(ids)} case(s) created or updated")
         st.rerun()
     if not cases:
@@ -165,14 +188,31 @@ with t4:
     st.metric("Quarantined records", len(quar))
     st.dataframe(pd.DataFrame(quar), use_container_width=True)
     st.subheader("Held-out benchmark summary")
+    if st.button("Run benchmark now"):
+        held = ROOT / "data" / "synthetic" / "heldout_test_alerts.json"
+        bench_cfg = app_config()
+        bench_alerts, _ = read_alert_file(held, bench_cfg)
+        started = datetime.now(UTC)
+        bench_rows, _ = evaluate_heldout(bench_alerts, bench_cfg)
+        st.session_state["bench"] = (
+            pd.DataFrame(bench_rows),
+            f"Live run {started:%Y-%m-%d %H:%M:%S} UTC on {held.name}: {len(bench_alerts)} alerts, "
+            f"SHA-256 {hashlib.sha256(held.read_bytes()).hexdigest()[:12]}…, "
+            f"{(datetime.now(UTC) - started).total_seconds():.1f} s for all methods")
     files = sorted((ROOT / "docs" / "results").glob("heldout_metrics_*.csv"))
-    if not files:
+    if "bench" not in st.session_state and not files:
         st.info("No heldout_metrics_*.csv found in docs/results.")
     else:
-        m = pd.read_csv(files[-1])
+        m, source = (st.session_state["bench"] if "bench" in st.session_state
+                     else (pd.read_csv(files[-1]), f"Saved run: {files[-1].name}"))
+        m = m.copy()
+        m["accuracy"] = (m["flagged_tp"] + m["flagged_tn"]) / m["alerts"]
+        m["false_positive_rate"] = m["flagged_fp"] / m["benign"]
+        m["false_negative_rate"] = m["flagged_fn"] / m["malicious"]
         m["name"] = m["method"] + " " + m["profile"].replace("-", "")
-        cols = ["flagged_precision", "flagged_recall", "flagged_f1", "flagged_macro_f1", "urgent_recall",
-                "top_k_critical_recall", "alert_to_case_reduction_pct", "malicious_coverage"]
-        st.caption(f"Source: {files[-1].name}")
+        cols = ["accuracy", "false_positive_rate", "false_negative_rate", "flagged_precision",
+                "flagged_recall", "flagged_f1", "flagged_macro_f1", "urgent_recall", "top_k_critical_recall",
+                "alert_to_case_reduction_pct", "malicious_coverage", "runtime_ms"]
+        st.caption(source)
         st.dataframe(m[["name"] + cols], use_container_width=True)
-        st.bar_chart(m.set_index("name")[["flagged_f1", "urgent_recall", "top_k_critical_recall"]])
+        st.bar_chart(m.set_index("name")[["flagged_f1", "urgent_recall", "top_k_critical_recall"]], stack=False)

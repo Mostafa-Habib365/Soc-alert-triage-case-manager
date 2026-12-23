@@ -248,3 +248,15 @@ Observations:
    scoring weights, not the tier cut-offs.
 4. The case window barely matters for balanced (32-36 cases from 5 to 60 min).
 5. Thresholds were **not** retuned on these results: the held-out set is for reporting only.
+
+## 23 Dec 2026: dashboard and benchmark now agree
+
+No engine, weight or threshold changed, and the held-out numbers are the same as on 14 Dec.
+
+- **Found:** ingestion did not store the sensor `severity`, so the dashboard scored alerts with a default severity.
+  On the held-out file 28 of 600 priorities differed (flagged F1 0.670 instead of 0.692, no P1). The dashboard also
+  built cases from fallback rules, not the triage score (23 cases instead of 35).
+- **Fixed:** `alerts.severity` is stored, and the dashboard saves the triage verdicts before correlation. The same file
+  now gives identical scores and priorities, and 35 cases, on both paths (`tests/test_dashboard_matches_benchmark.py`).
+- **Correction, slow_port_probe:** 6 of its 8 alerts do get the full burst points and score 38.8, just under P3. They are
+  missed because the source never reaches 5 distinct ports in 15 minutes, so no T1046 points are added.

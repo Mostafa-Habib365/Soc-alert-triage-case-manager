@@ -67,3 +67,35 @@ def test_host_filter_shows_only_that_host(loaded) -> None:
     conn.close()
     assert hosts == {target}
     assert len(ids) == total
+
+
+def test_benchmark_button_runs_the_evaluator_live(loaded) -> None:
+    assert any(c.value.startswith("Saved run: heldout_metrics_") for c in loaded.caption)
+    _by_label(loaded.button, "Run benchmark now").click().run()
+    assert not loaded.exception
+    assert any(c.value.startswith("Live run ") and "600 alerts" in c.value for c in loaded.caption)
+    table = next(d.value for d in loaded.dataframe if "flagged_f1" in d.value.columns)
+    balanced = table[table["name"] == "Proposed balanced"].iloc[0]
+    assert balanced["flagged_f1"] == pytest.approx(0.6916, abs=1e-4)
+    assert balanced["accuracy"] == pytest.approx(0.89)
+
+
+def test_correlation_button_builds_cases_from_the_triage_score(loaded) -> None:
+    _by_label(loaded.button, "Run alert-to-case correlation").click().run()
+    assert not loaded.exception
+    import sqlite3
+    conn = sqlite3.connect("data/soc.db")
+    linked = {r[0] for r in conn.execute("SELECT alert_id FROM case_alerts")}
+    triaged = {r[0] for r in conn.execute("SELECT alert_id FROM detections")}
+    conn.close()
+    assert linked and linked == triaged
+
+
+def test_uploaded_file_is_loaded_and_bad_rows_are_quarantined(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    data = APP.replace("src/soc_triage/ui/app.py", "data/synthetic/synthetic_mixed_faults.csv")
+    at.sidebar.get("file_uploader")[0].upload("faults.csv", Path(data).read_bytes(), "text/csv").run()
+    _by_label(at.sidebar.button, "Load uploaded files").click().run()
+    assert not at.exception
+    assert "20 accepted, 6 quarantined" in at.sidebar.success[0].value

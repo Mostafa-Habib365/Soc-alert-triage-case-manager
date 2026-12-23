@@ -35,6 +35,7 @@ In line with `CONTRIBUTING.md` §6 and `config/config.yaml` (`safety.synthetic_d
 | `file_hash` | `TEXT` | Optional | 32–128 hex characters, lowercased on ingest (`SHA-256` = 64 hex chars). Non-hex values rejected with `BAD_TYPE`. | `8dcd00aa...39d1` |
 | `bytes_out` | `INTEGER` | Optional | Integer `>= 0` representing outbound payload bytes; negative or non-integer values rejected with `BAD_TYPE`. | `5120` |
 | `geo_country` | `TEXT` | Optional | Uppercased 2-letter ISO country code (`^[A-Z]{2}$`) resolved against `country_centroids.csv` by rule `R005`. | `EG` |
+| `severity` | `TEXT` | Optional | What the sensor reported: `info`, `low`, `medium`, `high`, `critical`, lowercased. Any other word is stored as `NULL` (the alert is kept, `raw` has the original) and triage uses its event-type default. | `high` |
 | `raw` | `TEXT` | Auto | Exact raw CSV line or JSON object string (`<= ingest.max_raw_bytes`, default `8192` bytes) preserved as forensic evidence. | `{"alert_id": ...}` |
 | `label` | `TEXT` | Optional | Synthetic ground-truth class (`benign` or `malicious`) used **only** for offline precision/recall evaluation, never by detection rules. | `malicious` |
 | `scenario` | `TEXT` | Optional | Planted synthetic scenario tag (e.g. `R001_brute_force`, `benign_baseline`) for per-scenario evaluation. | `R001_brute_force` |
@@ -59,8 +60,8 @@ here is shown as `Needs Review` / `Open`. Every change is also written to `audit
 | `updated_at` | `TEXT NOT NULL` | Auto | UTC ISO-8601 time of the last save. | `2026-12-14T13:20:00Z` |
 
 Brief section C also lists `description` and `severity_hint` as input fields. This schema does not use those
-names: the rule explanation stored in `detections.explanation` plays the role of `description`, and the triage
-score/priority replaces a source-supplied `severity_hint`.
+names: the rule explanation stored in `detections.explanation` plays the role of `description`, and
+`severity` is the source-supplied `severity_hint`.
 
 ---
 
@@ -103,14 +104,14 @@ Owner: Zeyad. Regenerate with `python -m soc_triage.ingest.datasets`; the same s
 
 | File | Alerts | Malicious | Days (UTC, nights included) | Seed | Ids | Use |
 | --- | --- | --- | --- | --- | --- | --- |
-| `data/synthetic/dev_alerts.json` | 400 | 66 (16.5 %) | 9 – 12 Nov 2026 | `project.seed × 100 + 1` = 4201 | `DEV-00001…` | tune weights and thresholds |
+| `data/synthetic/dev_alerts.json` | 400 | 66 (16.5 %) | 9 – 12 Nov 2026 | `project.seed × 100 + 1` = 4201 | `DEV-00001…` | development checks (weights were tuned earlier on a generator set, see `docs/triage_engine.md`) |
 | `data/synthetic/heldout_test_alerts.json` | 600 | 91 (15.2 %) | 16 – 20 Nov 2026 | `project.seed × 100 + 2` = 4202 | `HO-00001…` | final evaluation only, **never tune on it** |
 
 Both files describe the same organisation (12 users, 12 workstations, 6 servers; two remote staff log in from GB and DE) in different weeks. The held-out file has the same scenario types as dev but new instances: other days, users, hosts, attacker IPs, timings and sizes. No attacker IP and no attack row appears in both files. Ids are assigned after sorting by time, so neighbouring ids do not reveal which alerts belong to one attack.
 
 ### 5.1 Extra fields
 
-All section 2 fields are present, plus two evaluation fields. `ingest_file` accepts them but the `alerts` table has no columns for them, so after ingestion they are read from the stored source row: `json.loads(alerts.raw)["severity"]`.
+All section 2 fields are present, plus two evaluation fields. `severity` is stored in `alerts.severity` (since 23 Dec 2026). `expected_priority` has no column; it stays in the stored source row: `json.loads(alerts.raw)["expected_priority"]`.
 
 | Field | Values | Meaning |
 | --- | --- | --- |
