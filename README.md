@@ -32,6 +32,19 @@ cd soc-alert-triage-case-manager
 
 `setup.sh` creates `.venv`, installs the pinned packages, creates `data/soc.db`, loads the sample synthetic alerts (`data/synthetic/synthetic_alerts.csv`, run id `sample`) and runs the tests. `./setup.sh --run` does the same and then starts the Streamlit dashboard at <http://localhost:8501>. Re-running it is safe: the venv, database and sample run are reused. A first run takes about 2 minutes, mostly `pip install`.
 
+### Updating a copy you already have
+
+Close the dashboard, then run this from the project folder (Git Bash on Windows). It keeps your old database under a new name and starts a clean one:
+
+```bash
+git switch main
+git pull
+[ ! -f data/soc.db ] || mv data/soc.db "data/soc_old_$(date +%Y%m%d_%H%M%S).db"
+./setup.sh --run
+```
+
+If `git pull` reports local changes, stop and save them first. To see old notes and decisions, type the old file's path in **SQLite DB path** in the sidebar. [CLAUDE.md](CLAUDE.md) has the same steps for an AI assistant, plus a five-step check with the expected numbers.
+
 ### Dashboard
 
 ```bash
