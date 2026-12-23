@@ -202,6 +202,7 @@ def correlate_alerts_to_cases(
     run_id: str | None = None,
     actor: str = "correlation_engine",
     ioc_hashes: frozenset[str] | None = None,
+    triaged_only: bool = False,
 ) -> list[int]:
     """Cluster alerts sharing `host` OR `src_ip` within `window_minutes` (default 15m)
     into unified Incident Cases.
@@ -210,6 +211,8 @@ def correlate_alerts_to_cases(
     - Cases aggregate MITRE ATT&CK kill-chain stages in kill-chain order.
     - Idempotent: if any alert in a cluster already belongs to an open case, that
       case is updated rather than duplicated.
+    - `triaged_only=True` uses only alerts that have a detection row, so cases come from the
+      triage verdicts (`triage.save_verdicts`) and the fallback rules below are not used.
     """
     if window_minutes <= 0:
         raise CaseError(f"window_minutes must be > 0, got {window_minutes!r}")
@@ -254,6 +257,8 @@ def correlate_alerts_to_cases(
             peak_sev = max((d["severity"] for d in dets), key=lambda s: SEVERITY_RANK.get(s, 0))
             techs = [d["mitre_technique"] for d in dets if d.get("mitre_technique")]
             is_flagged = True
+        elif triaged_only:
+            continue
         else:
             peak_sev, inferred_tech = _infer_alert_signal(a, context.get(aid), iocs)
             techs = [inferred_tech] if inferred_tech else []

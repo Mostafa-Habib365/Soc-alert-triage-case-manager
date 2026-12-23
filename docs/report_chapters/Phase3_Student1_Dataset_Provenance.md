@@ -15,7 +15,7 @@ Every alert in this project was produced by code in this repository. No real log
 
 | File | Rows | Malicious | Made by | Seed | Purpose |
 | --- | --- | --- | --- | --- | --- |
-| `dev_alerts.json` | 400 | 66 (16.5 %) | `datasets.py` | 4201 | Tuning weights and thresholds |
+| `dev_alerts.json` | 400 | 66 (16.5 %) | `datasets.py` | 4201 | Development checks. The weights were tuned earlier, on a generator set (see §4) |
 | `heldout_test_alerts.json` | 600 | 91 (15.2 %) | `datasets.py` | 4202 | Final evaluation only |
 | `synthetic_alerts.csv` / `.json` | 216 | 36 | `generator.py` | 42 | Sample data for setup, demo and tests |
 | `synthetic_mixed_faults.csv` | 26 | – | `generator.py` | – | One example of each common fault, for quarantine tests |
@@ -41,7 +41,7 @@ Raw `severity` is noisy on purpose, like a real SIEM. Each scenario's base sever
 
 - **Separate data.** Dev and held-out use different seeds and different weeks (9–12 Nov and 16–20 Nov 2026). They share scenario types but not instances: no attacker IP and no attack row appears in both files.
 - **No hints in the ids.** Ids are given after sorting by time, so neighbouring ids do not reveal which alerts belong to one attack.
-- **Guarded use.** The triage command refuses the held-out file unless `--allow-heldout` is passed, which only the final benchmark does. Weights were tuned on dev only.
+- **Guarded use.** The triage command refuses the held-out file unless `--allow-heldout` is passed, which only the final benchmark does. The weights were tuned on 7 Dec, before these files existed, on a 400-alert set from `generator.py` (seed 42, SHA-256 `ee4e40d3…9d77d15`, log in `docs/tuning/tuning_run_2026-12-07.json`). Neither file here was used for tuning.
 - **Independent sample data.** Until 12 Dec, `generator.py` planted the same attacks for every seed, so any stand-in "held-out" set repeated the dev attacks. It now draws users, hosts, IPs, times and counts from the seed. Seed 42 is kept as it was, so the sample files and earlier tests did not change.
 
 ## 5. Reproducing the data

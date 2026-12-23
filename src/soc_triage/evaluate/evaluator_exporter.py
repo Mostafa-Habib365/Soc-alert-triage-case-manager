@@ -56,7 +56,8 @@ from typing import Any
 from soc_triage.cases.case_manager import _audit, get_case, get_case_audit_log
 from soc_triage.cases.correlation import correlate_alerts_to_cases, get_case_kill_chain, get_case_timeline
 from soc_triage.db.init_db import connect, init_db
-from soc_triage.triage.triage_engine import PRIORITY_TO_SEVERITY, run_method
+from soc_triage.triage.store import save_verdicts
+from soc_triage.triage.triage_engine import run_method
 
 GROUND_TRUTH_FIELDS: tuple[str, ...] = ("label", "scenario")
 REPORT_FORMATS: frozenset[str] = frozenset({"md", "html"})
@@ -240,25 +241,12 @@ def load_triage_into_db(
         conn.execute("INSERT OR IGNORE INTO runs (run_id) VALUES (?)", (run_label,))
         for r in flagged:
             a = by_id[r["alert_id"]]
-            cur = conn.execute(
+            conn.execute(
                 f"INSERT INTO alerts ({', '.join(_ALERT_COLUMNS)}, run_id) VALUES "
                 f"({', '.join('?' for _ in _ALERT_COLUMNS)}, ?)",
                 (*(a.get(c) for c in _ALERT_COLUMNS), run_label),
             )
-            tech = r.get("mitre_technique")
-            rule_id = f"TRIAGE_{tech or 'NONE'}"
-            conn.execute(
-                "INSERT OR IGNORE INTO rules (rule_id, name, description, severity, mitre_technique) "
-                "VALUES (?, ?, ?, 'medium', ?)",
-                (rule_id, f"Triage verdict ({tech or 'no technique'})",
-                 "Composite triage score from soc_triage.triage, stored so cases can inherit it", tech),
-            )
-            conn.execute(
-                "INSERT INTO detections (alert_id, rule_id, score, severity, explanation, run_id) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (cur.lastrowid, rule_id, float(r["score"] or 0.0), PRIORITY_TO_SEVERITY[r["priority"]],
-                 r["rationale"], run_label),
-            )
+    save_verdicts(conn, flagged, prios)
     return len(flagged)
 
 

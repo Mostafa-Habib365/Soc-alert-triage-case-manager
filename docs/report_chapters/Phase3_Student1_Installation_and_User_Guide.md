@@ -67,9 +67,9 @@ The triage command refuses the held-out file unless `--allow-heldout` is given, 
 - **Alert Queue:** scored alerts with the sentence that explains each score; search and filter by host, user, IP, event type and time.
 - **Incident Cases:** alerts grouped into cases, with a timeline.
 - **Case Editor:** change a case's status, assign it and add notes. Every change is written to the audit log.
-- **Quarantine & Benchmarks:** upload more files and see why rows were rejected.
+- **Quarantine & Benchmarks:** see why rows were rejected, and run the held-out benchmark live.
 
-Several CSV or JSON files can be uploaded at once. They share one run id. A bad file is reported and skipped; the rest still load.
+Upload files in the sidebar. Several CSV or JSON files can be uploaded at once. They share one run id. A bad file is reported and skipped; the rest still load.
 
 ## 6. Troubleshooting
 

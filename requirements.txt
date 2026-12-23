@@ -7,4 +7,3 @@ streamlit==1.68.0   # dashboard (src/soc_triage/ui/app.py); offline settings in 
 pandas==3.1.2       # dashboard tables
 typer==0.12.5        # command-line interface
 matplotlib==3.11.2   # figures (src/make_figures.py)
-scikit-learn==1.10.0 # pinned 16 Dec; tested with the full suite

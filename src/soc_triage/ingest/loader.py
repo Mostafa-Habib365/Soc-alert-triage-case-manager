@@ -241,6 +241,7 @@ def ingest_bytes(
                 validated["file_hash"],
                 validated["bytes_out"],
                 validated["geo_country"],
+                validated["severity"],
                 validated["raw"],
                 validated["label"],
                 validated["scenario"],
@@ -273,8 +274,8 @@ def ingest_bytes(
                 INSERT INTO alerts (
                     alert_id, timestamp, source, event_type, user, host,
                     src_ip, dst_ip, dst_port, process, file_hash, bytes_out,
-                    geo_country, raw, label, scenario, run_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    geo_country, severity, raw, label, scenario, run_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 valid_rows,
             )

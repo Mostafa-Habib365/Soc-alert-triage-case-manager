@@ -3,6 +3,7 @@
 Owner: Mostafa (Student 2). See docs/triage_engine.md.
 """
 
+from soc_triage.triage.store import save_verdicts
 from soc_triage.triage.triage_engine import (
     PRIORITY_LABELS,
     TriageContext,
@@ -25,6 +26,7 @@ __all__ = [
     "baseline_raw_severity_all",
     "build_context",
     "run_method",
+    "save_verdicts",
     "score_alert",
     "score_alerts",
 ]

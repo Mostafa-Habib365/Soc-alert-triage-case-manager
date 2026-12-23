@@ -17,6 +17,7 @@ from typing import Any
 
 REQUIRED_FIELDS: tuple[str, ...] = ("alert_id", "timestamp", "source", "event_type")
 OPTIONAL_TEXT_FIELDS: tuple[str, ...] = ("user", "host", "process", "file_hash", "geo_country", "scenario")
+VALID_SEVERITIES: frozenset[str] = frozenset({"info", "low", "medium", "high", "critical"})
 VALID_LABELS: frozenset[str] = frozenset({"benign", "malicious"})
 
 QUARANTINE_REASON_CODES: frozenset[str] = frozenset(
@@ -206,6 +207,10 @@ def validate_record(
                 f"label {label_val!r} must be one of {sorted(VALID_LABELS)}",
             )
 
+    # Sensor severity is a hint, so an unknown word must not cost us the alert: store NULL and
+    # triage falls back to the event-type default. The original value is still in `raw`.
+    severity = str(record.get("severity") or "").strip().lower()
+
     validated = {
         "alert_id": req_values["alert_id"],
         "timestamp": norm_ts,
@@ -220,6 +225,7 @@ def validate_record(
         "file_hash": cleaned_text["file_hash"],
         "bytes_out": bytes_out,
         "geo_country": cleaned_text["geo_country"],
+        "severity": severity if severity in VALID_SEVERITIES else None,
         "raw": raw_row,
         "label": label_val,
         "scenario": cleaned_text["scenario"],

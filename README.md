@@ -39,7 +39,7 @@ cd soc-alert-triage-case-manager
 streamlit run src/soc_triage/ui/app.py             # always from the repo root
 ```
 
-Open <http://localhost:8501>. Click **Load sample data** in the sidebar first. The tabs are Alert Queue (scored alerts, why each was scored, search and filters, analyst review), Incident Cases (correlation, kill chain, timeline, report export), Case Editor (status and notes), and Quarantine & Benchmarks. `.streamlit/config.toml` keeps the dashboard offline: it listens on `localhost` only, sends no usage statistics, and skips Streamlit's external-IP lookup. Run it from the repo root so that file is used.
+Open <http://localhost:8501>. Click **Load sample data** in the sidebar, or upload your own CSV or JSON alert files there. The tabs are Alert Queue (scored alerts, why each was scored, search and filters, analyst review), Incident Cases (correlation, kill chain, timeline, report export), Case Editor (status and notes), and Quarantine & Benchmarks (rejected rows, the saved benchmark results, and a **Run benchmark now** button that repeats the benchmark live). `.streamlit/config.toml` keeps the dashboard offline: it listens on `localhost` only, sends no usage statistics, and skips Streamlit's external-IP lookup. Run it from the repo root so that file is used.
 
 ### Troubleshooting
 
@@ -103,7 +103,7 @@ src/soc_triage/
     evaluate/                 held-out benchmark, sensitivity, forensic reports     Farah
     ui/app.py                 Streamlit dashboard                                    Ahmed (+ Farah: review, filters, export)
 src/make_figures.py           report figures 1-3 -> figures/                         Ahmed
-tests/                        pytest suite (273 tests), one folder per module
+tests/                        pytest suite, one folder per module
 docs/                         charter, literature, design docs, experiment log,
                               results, report chapters, paper/ (paper draft)
 ```

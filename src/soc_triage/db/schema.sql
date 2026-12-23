@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS alerts (
     file_hash    TEXT,
     bytes_out    INTEGER CHECK (bytes_out IS NULL OR bytes_out >= 0),
     geo_country  TEXT,
+    severity     TEXT CHECK (severity IS NULL OR severity IN ('info', 'low', 'medium', 'high', 'critical')),  -- what the sensor reported
     raw          TEXT,                             -- original line, for evidence
     label        TEXT CHECK (label IS NULL OR label IN ('benign', 'malicious')),  -- ground truth (synthetic data only)
     scenario     TEXT,                             -- synthetic scenario name, for evaluation
