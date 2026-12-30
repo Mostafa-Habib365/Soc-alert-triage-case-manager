@@ -12,3 +12,15 @@ headless = true
 [browser]
 # Do not send usage statistics to Streamlit.
 gatherUsageStats = false
+
+[client]
+# Hide the "Deploy" button: this dashboard only ever runs on the analyst's own machine.
+toolbarMode = "minimal"
+
+[theme]
+# Dark SOC-console look. Built-in fonts only, so nothing is downloaded (offline rule).
+base = "dark"
+primaryColor = "#4f8cff"
+backgroundColor = "#0d1117"
+secondaryBackgroundColor = "#161b22"
+textColor = "#e6edf3"

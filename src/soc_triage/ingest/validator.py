@@ -19,6 +19,7 @@ REQUIRED_FIELDS: tuple[str, ...] = ("alert_id", "timestamp", "source", "event_ty
 OPTIONAL_TEXT_FIELDS: tuple[str, ...] = ("user", "host", "process", "file_hash", "geo_country", "scenario")
 VALID_SEVERITIES: frozenset[str] = frozenset({"info", "low", "medium", "high", "critical"})
 VALID_LABELS: frozenset[str] = frozenset({"benign", "malicious"})
+TECHNIQUE_ID = re.compile(r"T\d{4}(\.\d{3})?")
 
 QUARANTINE_REASON_CODES: frozenset[str] = frozenset(
     {
@@ -211,6 +212,9 @@ def validate_record(
     # triage falls back to the event-type default. The original value is still in `raw`.
     severity = str(record.get("severity") or "").strip().lower()
 
+    # Same idea for the sensor's ATT&CK id: keep a valid one, otherwise let triage infer it.
+    technique = str(record.get("mitre_technique") or "").strip().upper()
+
     validated = {
         "alert_id": req_values["alert_id"],
         "timestamp": norm_ts,
@@ -226,6 +230,7 @@ def validate_record(
         "bytes_out": bytes_out,
         "geo_country": cleaned_text["geo_country"],
         "severity": severity if severity in VALID_SEVERITIES else None,
+        "mitre_technique": technique if TECHNIQUE_ID.fullmatch(technique) else None,
         "raw": raw_row,
         "label": label_val,
         "scenario": cleaned_text["scenario"],

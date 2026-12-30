@@ -36,6 +36,7 @@ In line with `CONTRIBUTING.md` §6 and `config/config.yaml` (`safety.synthetic_d
 | `bytes_out` | `INTEGER` | Optional | Integer `>= 0` representing outbound payload bytes; negative or non-integer values rejected with `BAD_TYPE`. | `5120` |
 | `geo_country` | `TEXT` | Optional | Uppercased 2-letter ISO country code (`^[A-Z]{2}$`) resolved against `country_centroids.csv` by rule `R005`. | `EG` |
 | `severity` | `TEXT` | Optional | What the sensor reported: `info`, `low`, `medium`, `high`, `critical`, lowercased. Any other word is stored as `NULL` (the alert is kept, `raw` has the original) and triage uses its event-type default. | `high` |
+| `mitre_technique` | `TEXT` | Optional | ATT&CK id sent by the sensor. Anything that is not an id is stored as `NULL`, and triage then infers the technique itself. Added 30 Dec 2026. | `T1059` |
 | `raw` | `TEXT` | Auto | Exact raw CSV line or JSON object string (`<= ingest.max_raw_bytes`, default `8192` bytes) preserved as forensic evidence. | `{"alert_id": ...}` |
 | `label` | `TEXT` | Optional | Synthetic ground-truth class (`benign` or `malicious`) used **only** for offline precision/recall evaluation, never by detection rules. | `malicious` |
 | `scenario` | `TEXT` | Optional | Planted synthetic scenario tag (e.g. `R001_brute_force`, `benign_baseline`) for per-scenario evaluation. | `R001_brute_force` |
