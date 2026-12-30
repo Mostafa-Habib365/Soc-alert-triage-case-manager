@@ -1,0 +1,8 @@
+dataset,role,alerts,attacks,unknown,arrival_order,severity_sorting,ours_v1,ours_v2,published_level,published_trailing,published_centred
+ait_wazuh,development,23116,7661,0,0.2532,0.9934,0.0486,0.9869,0.99,0.99,0.98
+ait_suricata,development,9186,44,0,0.2406,0.8064,0.6409,0.9193,0.81,0.97,0.99
+dedale_sigma,test,1819,51,0,0.3892,0.5294,0.882,0.6699,0.53,0.6,1.0
+socbed_sigma,test,172,36,0,0.0012,0.6684,0.4075,0.7939,0.67,0.53,0.93
+socbed_suricata,test,170,138,0,0.0938,0.9964,0.8169,0.9997,1.0,0.75,0.9
+apt29_userbehavior_sigma,test,13876,13612,15,0.7202,0.7369,0.4881,0.4862,0.74,0.68,0.84
+apt29_userbehavior_suricata,test,453,142,0,0.9866,0.5,0.4923,0.9865,0.5,0.48,0.73
