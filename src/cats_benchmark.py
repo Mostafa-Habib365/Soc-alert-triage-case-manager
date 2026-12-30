@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import csv
 import itertools
+import json
 from collections import defaultdict, deque
 from collections.abc import Mapping, Sequence
 from datetime import timedelta
@@ -86,6 +87,21 @@ def to_alert(record: Mapping[str, Any]) -> dict[str, Any]:
             "mitre_technique": techniques[0].upper() if techniques else None,
         }
     return {k: v for k, v in alert.items() if k not in ("label", "scenario")}
+
+
+def export_alerts(records: Sequence[Mapping[str, Any]], out: Path) -> int:
+    """Write one data set as a file the dashboard can load. Rule names replace rule ids, to be readable.
+
+    The label is kept for the benchmark tab only; the score never reads it. "unknown" alerts are left out.
+    """
+    rows = []
+    for record in records:
+        if (attack := label_of(record)) is not None:
+            alert = to_alert(record)
+            alert["event_type"] = record["features"].get("rule_name") or alert["event_type"]
+            rows.append({k: v for k, v in alert.items() if v is not None} | {"label": "malicious" if attack else "benign"})
+    out.write_text(json.dumps(rows, indent=1), encoding="utf-8")
+    return len(rows)
 
 
 def rarity(alerts: Sequence[Mapping[str, Any]], window: timedelta = timedelta(days=1)) -> dict[str, float]:
@@ -147,7 +163,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data-dir", type=Path, required=True, help="the `datasets` folder of 962012d09b/cats")
     parser.add_argument("--out", type=Path, default=Path("exports/cats_benchmark.csv"))
     parser.add_argument("--dev-only", action="store_true", help="tune only; do not touch the test sets")
+    parser.add_argument("--export-alerts", nargs=2, metavar=("DATASET", "FILE"), help="write a dashboard file and stop")
     args = parser.parse_args(argv)
+    if args.export_alerts:
+        name, out = args.export_alerts
+        print(export_alerts(list(read_records(args.data_dir / f"{name}.zip")), Path(out)), "alerts written to", out)
+        return 0
 
     cfg = load_config()
     data = {name: parts(list(read_records(args.data_dir / f"{name}.zip")), cfg) for name in DEV}

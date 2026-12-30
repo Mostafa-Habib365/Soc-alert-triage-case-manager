@@ -68,6 +68,12 @@ def _add_alert_severity(conn: sqlite3.Connection) -> None:
     )
 
 
+def _add_alert_technique(conn: sqlite3.Connection) -> None:
+    """Upgrade a database made before `alerts.mitre_technique` existed (added 30 Dec 2026)."""
+    if "mitre_technique" not in {r["name"] for r in conn.execute("PRAGMA table_info(alerts)")}:
+        conn.execute("ALTER TABLE alerts ADD COLUMN mitre_technique TEXT")
+
+
 def init_db(db_path: str | Path, reset: bool = False) -> Path:
     """Create every table, index and trigger. Safe to run more than once.
 
@@ -85,6 +91,7 @@ def init_db(db_path: str | Path, reset: bool = False) -> Path:
         with conn:
             conn.executescript(schema_sql)
             _add_alert_severity(conn)
+            _add_alert_technique(conn)
             row = conn.execute("SELECT MAX(version) AS v FROM schema_version").fetchone()
             if row["v"] is None:
                 conn.execute("INSERT INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,))

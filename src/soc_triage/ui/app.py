@@ -188,6 +188,15 @@ with t4:
     st.metric("Quarantined records", len(quar))
     st.dataframe(pd.DataFrame(quar), use_container_width=True)
     st.subheader("Held-out benchmark summary")
+    # Alerts that all carry a known answer (label) can be benchmarked too, e.g. an outside data set.
+    loaded = q("SELECT * FROM alerts")
+    if {a["label"] for a in loaded} == {"benign", "malicious"} and st.button("Run benchmark on loaded alerts"):
+        started = datetime.now(UTC)
+        bench_rows, _ = evaluate_heldout(loaded, app_config())
+        st.session_state["bench"] = (
+            pd.DataFrame(bench_rows),
+            f"Live run {started:%Y-%m-%d %H:%M:%S} UTC on the {len(loaded)} loaded alerts, "
+            f"{(datetime.now(UTC) - started).total_seconds():.1f} s for all methods")
     if st.button("Run benchmark now"):
         held = ROOT / "data" / "synthetic" / "heldout_test_alerts.json"
         bench_cfg = app_config()

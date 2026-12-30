@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS alerts (
     bytes_out    INTEGER CHECK (bytes_out IS NULL OR bytes_out >= 0),
     geo_country  TEXT,
     severity     TEXT CHECK (severity IS NULL OR severity IN ('info', 'low', 'medium', 'high', 'critical')),  -- what the sensor reported
+    mitre_technique TEXT,                          -- ATT&CK id sent by the sensor, e.g. T1059; NULL = triage infers it
     raw          TEXT,                             -- original line, for evidence
     label        TEXT CHECK (label IS NULL OR label IN ('benign', 'malicious')),  -- ground truth (synthetic data only)
     scenario     TEXT,                             -- synthetic scenario name, for evaluation
